@@ -38,8 +38,8 @@ public class SettingsActivity extends Activity {
     private LinearLayout apiPane, overlayPane;
 
     // API tab state
-    private EditText baseInput, modelInput, keyInput;
-    private Switch saveKeySwitch, httpOkSwitch;
+    private EditText baseInput, modelInput, keyInput, ocrInput;
+    private Switch saveKeySwitch, httpOkSwitch, streamSwitch, conciseSwitch;
     private LinearLayout apiStatusCard;
     private ImageView apiStatusIcon;
     private TextView apiStatusTitle, apiStatusSub;
@@ -294,7 +294,29 @@ public class SettingsActivity extends Activity {
                 Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
         httpOkSwitch = Ui.styledSwitch(this, SettingsStore.httpConfirmed(this));
-        form.addView(switchRow("允许局域网 HTTP 明文发送", "仅限 10.x / 192.168.x / 172.16–31.x 私有网段（含可选密钥）", httpOkSwitch));
+        form.addView(switchRow("允许局域网 HTTP 明文发送", "仅限 10.x / 192.168.x / 172.16–31.x 私有网段（含可选密钥）", httpOkSwitch),
+                Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
+
+        form.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
+
+        streamSwitch = Ui.styledSwitch(this, SettingsStore.streamMode(this));
+        form.addView(switchRow("流式输出（SSE）", "边生成边显示，显著缩短首字等待时间", streamSwitch),
+                Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
+
+        conciseSwitch = Ui.styledSwitch(this, SettingsStore.conciseMode(this));
+        form.addView(switchRow("极简解析模式", "精简输出长度并适度压缩截图尺寸，速度更快", conciseSwitch),
+                Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
+
+        form.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
+
+        LinearLayout ocrHead = Ui.row(this);
+        ocrHead.addView(Ui.text(this, "独立 OCR 接口（可选）", 12.5f, Ui.INK, true), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ocrHead.addView(Ui.pill(this, "RapidOCR 兼容", Ui.PRIMARY_SOFT, Ui.PRIMARY, Ui.PRIMARY_BORDER, false, 0));
+        form.addView(ocrHead, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 5));
+
+        ocrInput = Ui.inputField(this, "如 http://172.19.x.x:7865/ocr（留空则直接发图）", SettingsStore.ocrUrl(this), 1, 1, false);
+        form.addView(ocrInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 4));
+        form.addView(Ui.text(this, "配置后可在截屏预览点「OCR 转文字」，先提纯文字再发文本模型；可运行仓库内 tools/ocr_server.py。", 11f, Ui.INK_FAINT, false));
 
         pane.addView(form, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
 
@@ -342,8 +364,11 @@ public class SettingsActivity extends Activity {
                                 baseInput.setText("");
                                 modelInput.setText("");
                                 keyInput.setText("");
+                                ocrInput.setText("");
                                 saveKeySwitch.setChecked(true);
                                 httpOkSwitch.setChecked(false);
+                                streamSwitch.setChecked(true);
+                                conciseSwitch.setChecked(true);
                                 refreshTopAndApiSummary();
                                 showProbe(Ui.SURFACE_SOFT, Ui.BORDER, Ui.INK_SECONDARY, "已重置", "已清除所有保存的网关地址与密钥。", false);
                             }
@@ -377,15 +402,31 @@ public class SettingsActivity extends Activity {
         String address = baseInput.getText().toString().trim();
         String model = modelInput.getText().toString().trim();
         String secret = keyInput.getText().toString().trim();
+        String ocr = ocrInput.getText().toString().trim();
         boolean persist = saveKeySwitch.isChecked();
         boolean httpOk = httpOkSwitch.isChecked();
+        boolean stream = streamSwitch.isChecked();
+        boolean concise = conciseSwitch.isChecked();
         URL u = validateInputs(address, model, secret, httpOk);
         if (u == null) return;
+        if (!ocr.isEmpty()) {
+            try {
+                URL ou = Core.ocrUrl(ocr);
+                if ("http".equals(ou.getProtocol()) && !httpOk) {
+                    showProbe(Ui.WARNING_BG, Ui.WARNING_BORDER, Ui.WARNING, "需确认局域网 HTTP", "OCR 接口使用 http:// 时，请先开启「允许局域网 HTTP 明文发送」。", false);
+                    return;
+                }
+            } catch (Exception e) {
+                showProbe(Ui.WARNING_BG, Ui.WARNING_BORDER, Ui.WARNING, "OCR 地址无效", "OCR 地址仅支持 HTTPS 或私有局域网 IP（10.x / 192.168.x / 172.16–31.x）的 HTTP。", false);
+                return;
+            }
+        }
 
-        SettingsStore.saveApi(this, address, model, secret, persist, httpOk);
+        SettingsStore.saveApi(this, address, model, secret, persist, httpOk, stream, concise, ocr);
         refreshTopAndApiSummary();
         String note = "已保存 " + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "") + " · " + model
-                + (secret.isEmpty() ? "（无密钥）" : (persist ? "（密钥已存本机私有存储）" : "（密钥仅本次会话有效）"));
+                + (secret.isEmpty() ? "（无密钥）" : (persist ? "（密钥已存本机私有存储）" : "（密钥仅本次会话有效）"))
+                + (stream ? " · 流式" : "") + (ocr.isEmpty() ? "" : " · 已启用 OCR");
         showProbe(Ui.SUCCESS_BG, Ui.SUCCESS_BORDER, Ui.SUCCESS, "保存成功", note, false);
     }
 

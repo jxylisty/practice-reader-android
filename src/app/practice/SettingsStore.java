@@ -61,24 +61,51 @@ final class SettingsStore {
         return endpoint(c).getBoolean("http_ok", false);
     }
 
+    static boolean streamMode(Context c) {
+        return endpoint(c).getBoolean("stream_mode", true);
+    }
+
+    static boolean conciseMode(Context c) {
+        return endpoint(c).getBoolean("concise_mode", true);
+    }
+
+    static String ocrUrl(Context c) {
+        return endpoint(c).getString("ocr_url", "").trim();
+    }
+
+    static boolean hasOcr(Context c) {
+        return !ocrUrl(c).isEmpty();
+    }
+
     static boolean isApiConfigured(Context c) {
         return !base(c).isEmpty() && !model(c).isEmpty();
     }
 
     static void saveApi(Context c, String baseUrl, String modelId, String apiKey, boolean persistKey, boolean httpOk) {
+        saveApi(c, baseUrl, modelId, apiKey, persistKey, httpOk, streamMode(c), conciseMode(c), ocrUrl(c));
+    }
+
+    static void saveApi(Context c, String baseUrl, String modelId, String apiKey, boolean persistKey, boolean httpOk, boolean stream, boolean concise, String ocr) {
         String cleanKey = apiKey == null ? "" : apiKey.trim();
         sessionKey = cleanKey;
         SharedPreferences.Editor ed = endpoint(c).edit()
                 .putString("base", baseUrl == null ? "" : baseUrl.trim())
                 .putString("model", modelId == null ? "" : modelId.trim())
                 .putBoolean("save_key", persistKey)
-                .putBoolean("http_ok", httpOk);
+                .putBoolean("http_ok", httpOk)
+                .putBoolean("stream_mode", stream)
+                .putBoolean("concise_mode", concise)
+                .putString("ocr_url", ocr == null ? "" : ocr.trim());
         if (persistKey) {
             ed.putString("api_key", cleanKey);
         } else {
             ed.remove("api_key");
         }
         ed.apply();
+    }
+
+    static void setConciseMode(Context c, boolean concise) {
+        endpoint(c).edit().putBoolean("concise_mode", concise).apply();
     }
 
     static void clearApi(Context c) {
