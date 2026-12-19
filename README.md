@@ -21,3 +21,10 @@
 微信小程序（AppBrandUI）的 WebView 不向无障碍服务暴露内部节点，`uiautomator dump` 也只返回空 FrameLayout；因此 0.5 新增 **截屏识题**：悬浮窗点「截屏识题」→ `AccessibilityService.takeScreenshot()`（Android 11+，`canTakeScreenshot="true"`）→ 预览面板显示截屏诊断与可编辑提示词 → 手动点「发送截图给视觉模型」走 OpenAI 兼容网关（`image_url` data URL，可配 `adb reverse` 访问本机 ZeroGate）。图片不落盘、不自动点击、不提交；`FLAG_SECURE` 页面会报错误码并中止。
 
 真机实测：vivo V2309A / Android 16 / 微信小程序「考试系统」截屏 1260x2800 JPEG 148KB，经本机 ZeroGate `gemini-3-flash` 约 3 秒返回题目、选项与正确答案。实现与验证记录见 `docs/VISION-OCR.md`，调研见 `docs/research/01-phone-auto-answer-survey.md`。
+
+## 0.6 窗口截屏、滚动连拍与结构化 JSON 答案
+
+- **窗口截屏**：Android 14+ 用 `takeScreenshotOfWindow(windowId)` 只截目标应用窗口（免隐藏悬浮窗），失败自动回退整屏；Android 11–13 仍走整屏。
+- **滚动连拍**：悬浮窗新增「滚动连拍」——`dispatchGesture` 上滑 + 连续 `takeScreenshotOfWindow`，32×32 灰度签名去重检测页底（「画面未变化，已到页底」），最多 6 页；面板显示缩略图，一次请求发多张 `image_url`。需要 `res/xml/reader.xml` 的 `android:canPerformGestures="true"`。
+- **结构化 JSON 答案**：提示词要求只输出 `{"questions":[{"number","answer","option_text","reason"}],"note"}`；`Answers` 解析后显示「答案卡：3-B 4-B 5-D 6-B」+ 逐题依据，可切「查看原始返回」。
+- 产物：`build/PracticeReader-0.6-pages-json-arm64.apk`（versionCode 7，arm64-v8a）。验收见 `docs/test/ux-acceptance-0.6.md`，实现见 `docs/VISION-OCR.md`。

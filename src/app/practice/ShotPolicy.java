@@ -1,11 +1,21 @@
 package app.practice;
 
-/** Screenshot capability policy for AccessibilityService.takeScreenshot (API 30+). */
+/** Screenshot capability policy for AccessibilityService.takeScreenshot / takeScreenshotOfWindow. */
 final class ShotPolicy {
  private ShotPolicy(){}
 
  static boolean supports(int sdk){
   return sdk>=30;
+ }
+
+ /** takeScreenshotOfWindow exists from Android 14 (API 34). */
+ static boolean supportsWindow(int sdk){
+  return sdk>=34;
+ }
+
+ /** Window-capture failures that may succeed as a plain full-screen capture (not permission/interval/secure). */
+ static boolean fallbackAllowed(int code){
+  return code==1||code==4||code==5;
  }
 
  /** Power-of-two downscale divisor keeping both sides <= maxSide; 0 for invalid input. */
@@ -17,6 +27,14 @@ final class ShotPolicy {
    s*=2;
   }
   return s;
+ }
+
+ /** Swipe-up gesture inside a page area: {x, y1, x, y2} at 30% width, 72% -> 28% height (avoids the right-edge chip). */
+ static int[] swipe(int left,int top,int right,int bottom){
+  if(right<=left||bottom<=top)return null;
+  int w=right-left,h=bottom-top;
+  int x=left+w*3/10;
+  return new int[]{x,top+h*72/100,x,top+h*28/100};
  }
 
  static String failure(int code){

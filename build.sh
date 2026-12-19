@@ -26,6 +26,10 @@ javac -encoding UTF-8 -d build/test tests/VisionTest.java src/app/practice/Visio
 java -cp build/test app.practice.VisionTest
 javac -encoding UTF-8 -d build/test tests/ShotPolicyTest.java src/app/practice/ShotPolicy.java
 java -cp build/test app.practice.ShotPolicyTest
+javac -encoding UTF-8 -d build/test tests/PagesTest.java src/app/practice/Pages.java
+java -cp build/test app.practice.PagesTest
+javac -encoding UTF-8 -d build/test tests/AnswersTest.java src/app/practice/Answers.java
+java -cp build/test app.practice.AnswersTest
 "$T/aapt2" compile --dir res -o build/res.zip
 "$T/aapt2" link -I "$P" --manifest AndroidManifest.xml -o build/raw.apk build/res.zip
 "$T/d8" --min-api 26 --lib "$P" --output build/dex build/classes/app/practice/*.class
@@ -39,5 +43,5 @@ cp upstream/chi_sim.traineddata build/pkg/assets/tessdata/
 if [[ ! -f build/debug.p12 ]]; then
  keytool -genkeypair -keyalg RSA -keysize 2048 -keystore build/debug.p12 -storepass android -alias practice-debug -dname 'CN=Practice Prototype Debug' -validity 3650
 fi
-"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.5-vision-ocr-arm64.apk build/aligned.apk
-"$T/apksigner" verify --verbose build/PracticeReader-0.5-vision-ocr-arm64.apk
+"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.6-pages-json-arm64.apk build/aligned.apk
+"$T/apksigner" verify --verbose build/PracticeReader-0.6-pages-json-arm64.apk

@@ -1,28 +1,38 @@
 # 进度（2026-12-19）
 
-## 本阶段目标：解决「微信小程序页面拿不到无障碍节点 → 拿到题目给 AI」
+## 阶段一：解决「微信小程序页面拿不到无障碍节点 → 拿到题目给 AI」（0.5，已完成）
 
 | 交付物 | 状态 | 说明 |
 |---|---|---|
-| 调研报告（开源/闭源/技术路径） | DONE | `docs/research/01-phone-auto-answer-survey.md`（555 行，10+ 开源、14 闭源/系统功能、10 路径对比） |
-| 根因确认 | DONE | 小程序 AppBrandUI 不向第三方无障碍服务暴露节点（`uiautomator dump` 仅空 FrameLayout）；微信 8.0.52+ 节点混淆 + ROM 过滤 |
-| 取题主链路（截屏 → VLM） | DONE | `截屏识题` 按钮 + `Shot.java` + `Vision.java` + 预览面板 + `canTakeScreenshot` |
-| 真机验证 | DONE | vivo V2309A / Android 16：截屏 1260x2800 JPEG 148 KB → `gemini-3-flash` 约 3 s 返回 B. 脾及依据 |
-| 构建修复 | DONE | `build.sh` 补 tess 依赖/新增类测试；`build-ocr.sh` 加新测试；版本 0.5-vision-ocr（versionCode 6） |
-| 验收记录 | DONE | `docs/test/ux-acceptance-0.5.md` + `docs/test/shots-0.5/`，10/10 场景通过，无 P0/P1 |
-| host 测试 | DONE | Alignment 12、Window 6、ClickGuard 11、OcrPolicy 8、Core 16、Vision 10、ShotPolicy 13 |
+| 调研报告 | DONE | `docs/research/01-phone-auto-answer-survey.md` |
+| 取题主链路（截屏 → VLM） | DONE | 0.5 `Shot` / `Vision` / `Reader` |
+| 真机验证 + 验收 | DONE | `docs/test/ux-acceptance-0.5.md`，10/10 |
+
+## 阶段二：完成下一步（0.6-pages-json，本阶段完成）
+
+| 交付物 | 状态 | 说明 |
+|---|---|---|
+| D1 窗口截屏 `takeScreenshotOfWindow`（API 34+） | DONE | `Shot.capture(svc,windowId,done)` 只截目标窗口（`窗口 #253`），失败按 `ShotPolicy.fallbackAllowed` 回退整屏；真机验证截屏不含悬浮窗、无需先移除 chip |
+| D2 滚动连拍（多页取题） | DONE | `reader.xml` 加 `canPerformGestures="true"`；`dispatchGesture` 上滑 800ms 间隔连截，`Pages` 32×32 灰度签名去重停在页底，上限 6 页；面板缩略图 + 每页 JPEG 诊断；`Vision.body(List<byte[]>)` 多图请求 |
+| D3 结构化 JSON 答案 | DONE | `Vision.DEFAULT_PROMPT` JSON 格式；`Answers` 纯 Java 解析（代码块/散文/map/转义）→ `答案卡：3-B 4-B 5-D 6-B` + 逐题依据；「查看原始返回」切换 |
+| D4 host 测试 + 构建 + 真机安装 | DONE | 9 个测试 151 checks（Vision 21、ShotPolicy 27、Pages 22、Answers 28 新增/扩展）；`build.sh`/`build-ocr.sh` 更新；0.6 versionCode 7 非 debuggable 已装真机 |
+| D5 真机验收 + 文档 + 提交 | DONE | `docs/test/ux-acceptance-0.6.md`（10/10 PASS，1 个 P0 已修）+ `shots-0.6/`；VISION-OCR/00-index/PROGRESS/README 更新；commit+push |
+
+### 本阶段修复的 P0
+
+- `res/xml/reader.xml` 缺 `android:canPerformGestures="true"` → `dispatchGesture` 静默不滚动、`滚动连拍` 误停 1 页。补齐后 `capabilities=161`，真机复测 3 页。
 
 ## 遗留（未做 / 下阶段）
 
-- 多页题目连续截屏/自动滚动；`takeScreenshotOfWindow` 只截小程序窗口（API 34+）未验证。
-- 地址/模型/密钥输入框的 UX 优化（P2）：标签明确、键盘遮挡处理。
-- 旧文本预览面板 `FLAG_SECURE` 与新视觉面板策略不一致（P3，有意为之）。
-- 真机未触发 `FLAG_SECURE` 错误码 6 的文案（代码已按 AOSP 常量映射）。
-- v0.3 旧安装签名不同，升级需卸载；APK 仅 arm64-v8a、debug 签名。
+- 观测项（P2）：不可滚动页点「滚动连拍」文案为「画面未变化，已到页底」（未区分首屏不可滚动）；视觉面板较长需下滑才能到密钥/同意/发送，键盘弹出会压缩面板（可折叠提示词/诊断）；多图请求耗时随页数增加（已设 90s 超时）。
+- 未真机触发：`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的文案（映射已有测试）；Android 11–13 整屏回退路径仅代码路径。
+- 旧文本预览面板 `FLAG_SECURE` 与视觉面板不一致（P3，有意）
+- v0.3 旧签名升级需卸载；APK 仅 arm64-v8a、debug 签名。
+- `run-as` 读 shared_prefs 在非 debuggable 包上不可用（`package not debuggable`）；密钥不落盘由代码（仅 `putString("base")/putString("model")`）与 0.5 验收保证。
 - 合规/风控：产品定位「练习/自测」，不自动点击/提交；不得用于真实考试。
 
 ## 关键文件
 
-- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`
-- `src/app/practice/{Shot,Vision,ShotPolicy,Reader,Core}.java`、`res/xml/reader.xml`
-- `build/PracticeReader-0.5-vision-ocr-arm64.apk`（8.1 MB，不入库）
+- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`、`docs/test/ux-acceptance-0.6.md`
+- `src/app/practice/{Shot,ShotPolicy,Pages,Vision,Answers,Reader,Core}.java`、`res/xml/reader.xml`
+- `build/PracticeReader-0.6-pages-json-arm64.apk`（8.14 MB，不入库）

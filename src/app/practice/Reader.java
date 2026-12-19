@@ -22,11 +22,11 @@ public class Reader extends AccessibilityService {
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
- @Override protected void onServiceConnected(){instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("截屏识题",this::shotQuestion));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
+ @Override protected void onServiceConnected(){instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("截屏识题",()->shotQuestion(false)));box.addView(button("滚动连拍",()->shotQuestion(true)));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
  @Override public void onAccessibilityEvent(AccessibilityEvent e){revision++;if(active&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&e.getPackageName()!=null&&!pkg.contentEquals(e.getPackageName())&&!getPackageName().contentEquals(e.getPackageName()))stop("页面已切换，采集取消");}
  @Override public void onInterrupt(){if(active)stop("采集中断");}
  @Override public void onDestroy(){if(instance==this)instance=null;ui.removeCallbacksAndMessages(null);active=false;armed=null;if(wm!=null){close();if(chip!=null)wm.removeView(chip);}super.onDestroy();}
- void close(){if(panel!=null){wm.removeView(panel);panel=null;}generation++;}
+ void close(){if(panel!=null){wm.removeView(panel);panel=null;}generation++;shots.clear();shotSigs.clear();}
  void stop(String s){active=false;lines.clear();questions.clear();msg(s);}
  String chosen=""; Rect frame=new Rect();
  AccessibilityNodeInfo appRoot(){
@@ -118,17 +118,81 @@ public class Reader extends AccessibilityService {
    f.report("发出了点击，但没有核实选中状态；不会重试点击");
  }
  void restoreChip(){if(chip!=null&&chip.getParent()==null)wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
- void shotQuestion(){
-  if(active)stop("已取消");close();
-  if(chip!=null)wm.removeView(chip);
-  ui.postDelayed(()->Shot.capture(this,new Shot.Done(){
-   public void ok(byte[] jpeg,String info){ui.post(()->{restoreChip();visionPreview(jpeg,info);});}
-   public void fail(String message){ui.post(()->{restoreChip();msg(message);});}
-  }),220);
+ int targetWindowId(){
+  List<AccessibilityWindowInfo> all=getWindows();ArrayList<WindowPolicy.Info> list=new ArrayList<>();
+  for(AccessibilityWindowInfo w:all)list.add(new WindowPolicy.Info(w.getId(),w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION,w.isActive(),w.isFocused()));
+  return WindowPolicy.choose(list);
  }
- void visionPreview(byte[] jpeg,String info){
-  close();final int token=generation;LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(12));l.setBackgroundColor(0xfff6f8ff);l.addView(button("关闭",this::close));
-  label(l,"截屏成功："+info+"。图片只发送到你填写的网关，不保存、不自动点击。");
+ Rect targetFrame(int id){
+  Rect r=new Rect();
+  if(id>=0)for(AccessibilityWindowInfo w:getWindows())if(w.getId()==id){w.getBoundsInScreen(r);break;}
+  if(r.isEmpty())r.set(0,0,getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels);
+  return r;
+ }
+ List<Shot.Frame> shots=new ArrayList<>();List<byte[]> shotSigs=new ArrayList<>();Rect shotFrame=new Rect();int shotWin=-1;boolean shotMulti;String shotWhy="";String lastRaw="";boolean rawShown;
+ void shotQuestion(boolean multi){
+  if(active)stop("已取消");close();
+  final int winId=targetWindowId();final Rect fr=targetFrame(winId);
+  final boolean byWindow=winId>=0&&ShotPolicy.supportsWindow(Build.VERSION.SDK_INT);
+  if(!byWindow){
+   if(chip!=null)wm.removeView(chip);
+   ui.postDelayed(()->startShots(-1,fr,multi),220);
+  }else startShots(winId,fr,multi);
+ }
+ void startShots(int winId,Rect fr,boolean multi){
+  shotWin=winId;shotFrame=fr;shotMulti=multi;shotWhy="";shots.clear();shotSigs.clear();nextShot();
+ }
+ void nextShot(){
+  final int token=generation;
+  Shot.capture(this,shotWin,new Shot.Done(){
+   public void ok(final Shot.Frame f){
+    ui.post(()->{
+     if(token!=generation)return;
+     if(shotMulti&&Pages.repeats(shotSigs,f.sig)){shotWhy="画面未变化，已到页底";finishShots();return;}
+     shots.add(f);shotSigs.add(f.sig);
+     if(!shotMulti){finishShots();return;}
+     if(Pages.reachedLimit(shots.size(),Vision.MAX_PAGES)){shotWhy="已达 "+Vision.MAX_PAGES+" 页上限";finishShots();return;}
+     int[] pts=ShotPolicy.swipe(shotFrame.left,shotFrame.top,shotFrame.right,shotFrame.bottom);
+     if(!Shot.swipeUp(Reader.this,pts)){shotWhy="无法滚动（dispatchGesture 被拒绝）";finishShots();return;}
+     ui.postDelayed(()->{if(token==generation)nextShot();},800);
+    });
+   }
+   public void fail(String message){
+    ui.post(()->{
+     if(token!=generation)return;
+     if(shotMulti&&!shots.isEmpty()){shotWhy="第 "+(shots.size()+1)+" 页："+message;finishShots();return;}
+     restoreChip();msg(message);
+    });
+   }
+  });
+ }
+ void finishShots(){
+  restoreChip();
+  List<Shot.Frame> copy=new ArrayList<>(shots);
+  String summary=copy.isEmpty()?"":(shotMulti?Pages.summary(copy.size(),shotWhy):copy.get(0).info);
+  shots.clear();shotSigs.clear();
+  if(copy.isEmpty()){msg("没有可用的截屏");return;}
+  visionPreview(copy,summary);
+ }
+ Bitmap thumb(byte[] jpeg){
+  BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,o);
+  int s=ShotPolicy.sampleFor(o.outWidth,o.outHeight,480);if(s==0)s=1;
+  BitmapFactory.Options d=new BitmapFactory.Options();d.inSampleSize=s;
+  Bitmap b=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,d);
+  if(b==null)return null;
+  int h=dp(120),w=Math.max(1,b.getWidth()*h/b.getHeight());
+  Bitmap out=Bitmap.createScaledBitmap(b,w,h,true);if(out!=b)b.recycle();return out;
+ }
+ void visionPreview(List<Shot.Frame> frames,String info){
+  close();final int token=generation;lastRaw="";rawShown=false;LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(12));l.setBackgroundColor(0xfff6f8ff);l.addView(button("关闭",this::close));
+  label(l,(frames.size()>1?"连续截屏：":"截屏成功：")+info+"。图片只发送到你填写的网关，不保存、不自动点击。");
+  HorizontalScrollView hs=new HorizontalScrollView(this);LinearLayout row=column();row.setOrientation(0);hs.addView(row);
+  for(Shot.Frame fr:frames){Bitmap b=thumb(fr.jpeg);if(b!=null){ImageView iv=new ImageView(this);iv.setImageBitmap(b);iv.setPadding(0,0,dp(6),0);row.addView(iv);}}
+  l.addView(hs);
+  if(frames.size()>1){
+   StringBuilder sb=new StringBuilder();for(int i=0;i<frames.size();i++){if(i>0)sb.append("\n");sb.append(i+1).append(") ").append(frames.get(i).info);}
+   label(l,sb.toString());
+  }
   EditText prompt=f(l,"给视觉模型的提示词",Vision.DEFAULT_PROMPT,2);
   android.content.SharedPreferences p=getSharedPreferences("endpoint",MODE_PRIVATE);
   EditText base=f(l,"ZeroGate 地址，如 http://172.19.x.x:7863/v1 或 http://127.0.0.1:7863/v1（adb reverse）",p.getString("base","http://127.0.0.1:7863/v1"),1),model=f(l,"视觉模型 ID，如 gemini-3-flash / qwen3-vl-235b",p.getString("model","gemini-3-flash"),1),key=f(l,"可选密钥（HTTP 明文仅限局域网/本机且需勾选下方同意）","",1);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -139,15 +203,16 @@ public class Reader extends AccessibilityService {
    if(id.isEmpty()||ask.isEmpty()){result.setText("请填写模型 ID 和提示词");return;}
    final URL url;try{url=Core.url(address,secret);if("http".equals(url.getProtocol())&&!agree.isChecked())throw new IllegalArgumentException();}catch(Exception e){result.setText("地址无效，或 HTTP 未确认同意");return;}
    p.edit().putString("base",address).putString("model",id).apply();send[0].setEnabled(false);result.setText("请求中…");
-   new Thread(()->{String ans;try{ans=requestVision(url,secret,id,ask,jpeg);}catch(IOException e){ans=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}catch(Exception e){ans="网关返回格式异常";}final String a=ans;ui.post(()->{if(token==generation){send[0].setEnabled(true);result.setText(a);}});}).start();
-  });l.addView(send[0]);l.addView(result);ScrollView sc=new ScrollView(this);sc.addView(l);panel=sc;
+   new Thread(()->{String ans;try{ans=requestVision(url,secret,id,ask,frameBytes(frames));}catch(IllegalArgumentException e){ans="图片数量或大小超过上限（最多 "+Vision.MAX_IMAGES+" 张，单张 ≤ "+Vision.MAX_JPEG_BYTES+" 字节）";}catch(IOException e){ans=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}catch(Exception e){ans="网关返回格式异常";}final String a=ans;ui.post(()->{if(token==generation){send[0].setEnabled(true);lastRaw=a;rawShown=false;result.setText(Answers.render(a));}});}).start();
+  });l.addView(send[0]);l.addView(result);l.addView(button("查看原始返回",()->{if(!lastRaw.isEmpty()){rawShown=!rawShown;result.setText(rawShown?lastRaw:Answers.render(lastRaw));}}));ScrollView sc=new ScrollView(this);sc.addView(l);panel=sc;
   int w=Math.min(dp(430),getResources().getDisplayMetrics().widthPixels-dp(24)),h=Math.min(dp(630),getResources().getDisplayMetrics().heightPixels-dp(140));
   WindowManager.LayoutParams p2=lp(w,Math.max(dp(180),h),0);p2.y=dp(38);p2.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;wm.addView(sc,p2);
  }
- static String requestVision(URL u,String secret,String model,String prompt,byte[] jpeg)throws Exception{
-  HttpURLConnection c=(HttpURLConnection)u.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(60000);c.setRequestMethod("POST");c.setDoOutput(true);
+ static List<byte[]> frameBytes(List<Shot.Frame> frames){List<byte[]> out=new ArrayList<>();for(Shot.Frame f:frames)out.add(f.jpeg);return out;}
+ static String requestVision(URL u,String secret,String model,String prompt,List<byte[]> jpegs)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)u.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(90000);c.setRequestMethod("POST");c.setDoOutput(true);
    c.setRequestProperty("Content-Type","application/json; charset=utf-8");if(!secret.isEmpty())c.setRequestProperty("Authorization","Bearer "+secret);
-   byte[] raw=Vision.body(model,prompt,jpeg).getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(raw.length);try(OutputStream out=c.getOutputStream()){out.write(raw);}
+   byte[] raw=Vision.body(model,prompt,jpegs).getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(raw.length);try(OutputStream out=c.getOutputStream()){out.write(raw);}
    int s=c.getResponseCode();if(s<200||s>=300)throw new IOException("HTTP "+s);
    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>1048576)throw new IOException("oversize");out.write(buf,0,n);}return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8)).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");}
   }finally{c.disconnect();}

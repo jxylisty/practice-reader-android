@@ -1,50 +1,60 @@
-# 题目速读 0.5 (vision + OCR)
+# 题目速读 0.6 (pages + JSON)
 
-基于 `prototype/local-ocr` 分支的 0.4-ocr 原型。目标：解决「微信小程序考试页面拿不到无障碍节点 → 把题目交给 AI」的取题问题。
+基于 `prototype/local-ocr` 分支的 0.5-vision-ocr。0.6 完成 0.5 遗留的三条下一步：窗口截屏、滚动连拍多页、结构化 JSON 答案。
 
-## 0.5 新增：截屏识题（无障碍截屏 → 多模态 VLM）
+## 0.6 新增
 
-- 悬浮窗新增按钮 **「截屏识题」**：点击后临时隐藏悬浮窗，用 `AccessibilityService.takeScreenshot()`（Android 11+，`res/xml/reader.xml` 已声明 `android:canTakeScreenshot="true"`）截取当前屏幕，缩放到最长边 ≤ 3200（本机 1260×2800 → 1:1），JPEG 质量 85（> 2 MB 自动降质）。
-- 弹出预览面板：显示截屏诊断信息（原图尺寸 / 缩放 / JPEG 大小 / 质量）、可编辑提示词、网关地址、视觉模型 ID、可选密钥。**图片只在你点击「发送截图给视觉模型」后才发出**，不保存到磁盘、不自动点击、不提交。
-- 请求走 OpenAI 兼容 `/v1/chat/completions`，`messages[].content` 为 `[{type:text},{type:image_url,image_url:{url:data:image/jpeg;base64,...}}]`。
-- 地址策略（`Core.url`）：`https` 任意；`http` 仅允许 localhost / 127.0.0.1（adb reverse）或 RFC1918 局域网地址；HTTP 明文必须勾选同意；HTTP + 非本机 + 密钥被拒绝。
-- 密钥不保存；网关地址与模型 ID 保存到 `SharedPreferences("endpoint")`，默认 `http://127.0.0.1:7863/v1` + `gemini-3-flash`（配合 `adb reverse tcp:7863 tcp:7863`）。
-- 真机实测（vivo V2309A / Android 16 / 微信小程序「考试系统」）：
-  - 无障碍节点：`uiautomator dump` 只返回空 `FrameLayout`（小程序不暴露节点）；
-  - `截屏识题`：`截屏成功：原图 1260x2800，缩放 1/1 → 1260x2800，JPEG 148 KB，质量 85`；
-  - 经 `adb reverse` 发本机 ZeroGate `gemini-3-flash`，约 3 s 返回题目/选项/正确答案（B. 脾）与依据。
-- 错误码提示按 AOSP 常量映射（2=无截屏权限，3=间隔过短，6=FLAG_SECURE）。
+### 1. 窗口截屏（API 34+）
 
-## 保留的 0.4-ocr 能力
+- `Shot.capture(svc, windowId, done)`：目标窗口 id ≥ 0 且 `Build.VERSION.SDK_INT >= 34` 时调用 `AccessibilityService.takeScreenshotOfWindow(windowId, ...)`，**只截目标应用窗口**，截屏不再包含悬浮窗 chip，因此**不再需要在截屏前移除悬浮窗**（0.5 的 220ms 隐藏等待仅在整屏路径保留）。
+- 窗口截屏失败且可恢复（`ShotPolicy.fallbackAllowed`：1 INTERNAL_ERROR / 4 INVALID_DISPLAY / 5 INVALID_WINDOW）时自动回退整屏 `takeScreenshot(DEFAULT_DISPLAY)`；权限（2）、间隔（3）、受保护（6）不回退，直接提示。
+- 目标窗口用 `WindowPolicy.choose(getWindows())` 选出唯一活跃/聚焦应用窗口（微信小程序为 `com.tencent.mm/AppBrandUI00`）；截屏结果诊断带窗口号：`窗口 #253 · 原图 1260x2800，缩放 1/1 → 1260x2800，JPEG 132 KB，质量 85`。
+- Android 11–13 无窗口截屏 API：隐藏 chip → 220ms → 整屏，与 0.5 相同。
 
-- 「本地截图识别」：手动选一张本地截图，Tesseract4Android 4.9.0 + tessdata_fast chi_sim 离线 OCR，文本可编辑、不自动发送。
-- 无障碍节点读屏（「读屏」「读多页」）、样例核对、WebView 样例、粘贴文字。
+### 2. 滚动连拍（多页取题）
+
+- chip 新增按钮 **「滚动连拍」**（位于「截屏识题」下方）。
+- 流程：截第 1 页 → 用 `dispatchGesture` 上滑（`ShotPolicy.swipe(frame)`：x=窗口左+30% 宽，y 从 72% 到 28% 高，避开右侧 chip，时长 320ms）→ 等 800ms → 截下一页 → 重复。
+- 停止条件：① 32×32 灰度签名（`Pages.signature`）与已截页的像素平均绝对差 ≤ 6（`Pages.SAME_THRESHOLD`）→ 视为「画面未变化，已到页底」；② 达到 `Vision.MAX_PAGES=6` 页；③ `dispatchGesture` 被拒（提示无法滚动）；④ 某页截屏失败（保留已截页并注明原因）。
+- `res/xml/reader.xml` 新增 `android:canPerformGestures="true"`（缺此项时 `dispatchGesture` 静默不滚动——0.6 开发中实测的 P0，已修）。
+- 面板显示横向缩略图（每张 120dp 高）+ 每页 JPEG 大小/质量诊断；一次请求把 1..6 张 JPEG 全部作为 `image_url` data URL 发给视觉模型（`Vision.body(model,prompt,List<byte[]>)`，单张 ≤ 2MB，最多 8 张），提示词要求「多张图是同一份试卷的不同滚动位置，重复题目只保留一次」。
+- 单张上限 `Vision.MAX_JPEG_BYTES=2,000,000`；`readTimeout` 多图 90s。
+
+### 3. 结构化 JSON 答案
+
+- `Vision.DEFAULT_PROMPT` 改为只输出 JSON：`{"questions":[{"number":"题号","answer":"正确选项字母","option_text":"所选选项全文","reason":"一句话依据"}],"note":"..."}`；`Vision.SYSTEM` 要求只依据图片内容作答、引用选项全文、不确定的 answer 留空并在 note 说明。
+- `Answers`（纯 Java，host-testable）：
+  - 内置递归下降 JSON 解析器（支持对象/数组/字符串/数字/true/false/null，`\uXXXX` 转义），不依赖 `org.json`，可在 host 直接测。
+  - `parse`：去掉 ```json 代码块与前后散文，从第一个可平衡的 `{`/`[` 起始尝试解析；接受 `questions`/`items`/`answers` 数组、`{"1":"A","2":"C"}` 映射、`{"1":{"answer":"A"}}` 映射、纯字符串数组。
+  - `normalizeAnswer`：`"B. 脾"`/`"选B"`/`"答案：B"` → `B`，多选 `"A、C"` → `AC`；找不到 A–H 字母返回空。
+  - `card`：`3-B 4-B 5-D 6-B`；`render`：`答案卡：…` + 逐题 `3. B（肺） — 依据` + `备注：…`；JSON 为空 questions 时提示「未解析到题目（已收到 JSON，但 questions 为空）」；非 JSON 时回退显示原文。
+- 面板结果区默认显示 `Answers.render`；新增按钮「查看原始返回」在原始文本与渲染结果间切换，便于核对模型是否编造。
+
+## 保留的 0.5 / 0.4 能力
+
+- 「截屏识题」单页路径、预览面板（提示词/地址/模型/密钥/HTTP 同意）、`Core.url` 地址策略、`adb reverse tcp:7863 tcp:7863` 访问本机 ZeroGate。
+- 本地 Tesseract 离线 OCR（0.4）、无障碍节点读屏（读屏/读多页）、样例核对、WebView 样例、粘贴文字。
+- 边界：不自动点击选项、不自动签到、不提交；不绕过 FLAG_SECURE（系统返回错误码时提示并中止）；图片仅发送到用户填写的网关、不落盘；密钥不保存。
 
 ## 构建
 
-1. 先执行 `bash fetch-ocr.sh` 下载并校验 `upstream/tess.aar` 与 `upstream/chi_sim.traineddata`（SHA-256 固定）。
-2. 设置 `ANDROID_HOME` 指向 Android SDK（platforms/android-35、build-tools/35.0.0），运行：
-   - `bash build.sh`（完整 vision + OCR）
-   - `bash build-ocr.sh`（同名产物，build/ocr 下分步构建）
-3. 产物：`build/PracticeReader-0.5-vision-ocr-arm64.apk`（仅 arm64-v8a，调试签名）。
-4. host 测试：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest / ShotPolicyTest。
+1. `bash fetch-ocr.sh` 下载并校验 `upstream/tess.aar` 与 `upstream/chi_sim.traineddata`。
+2. 设 `ANDROID_HOME` 后运行 `bash build.sh` 或 `bash build-ocr.sh`。
+3. 产物：`build/PracticeReader-0.6-pages-json-arm64.apk`（仅 arm64-v8a，debug 签名，versionCode 7）。
+4. host 测试（9 个）：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest(21) / ShotPolicyTest(27) / PagesTest(22) / AnswersTest(28)。
 
-## 真机使用步骤（微信小程序）
+## 真机实测（vivo V2309A / Android 16 / 微信小程序「考试系统」）
 
-1. `adb reverse tcp:7863 tcp:7863`（或填局域网 `http://<host-ip>:7863/v1`）。
-2. 启用「题目速读悬浮窗」无障碍服务。
-3. 点悬浮窗「截屏识题」→ 勾选 HTTP 同意 → 点「发送截图给视觉模型」。
-
-## 边界与不变项
-
-- 不自动点击选项、不自动签到、不提交；不绕过 FLAG_SECURE（系统返回错误码时提示并中止）。
-- 不读取受保护窗口内容；不恢复黑屏截图。
-- OCR 图片仅在设备内处理；截屏图片仅发送到用户填写的网关。
+- 窗口截屏：`截屏成功：窗口 #253 · 原图 1260x2800 … JPEG 132 KB，质量 85`，内容不含悬浮窗。
+- 滚动连拍：页面中部触发 → 3 页（JPEG 120/145/171 KB），`连续截屏：已截取 3 页（画面未变化，已到页底）`；页底触发 → 1 页自动停。
+- 结构化答案：3 页请求返回 JSON，渲染「答案卡：3-B 4-B 5-D 6-B」，逐题含选项全文与依据；「查看原始返回」确认原始 JSON 与卡片一致。
+- 详见 `docs/test/ux-acceptance-0.6.md` 与 `docs/test/shots-0.6/`。
 
 ## 已知问题 / 待办
 
-- 悬浮窗为 `TYPE_ACCESSIBILITY_OVERLAY`，在部分页面会被应用识别为无障碍悬浮窗；截屏前已临时隐藏悬浮窗。
-- 多页题目需手动滚动后再次「截屏识题」；尚未做多图拼接或自动滚动。
-- 旧版 v0.3 签名与本构建不匹配，升级需先卸载（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
-- vivo 安装「未知来源」APK 需在系统弹窗里点「授权本次安装」。
-- 原 README 中「没有截图权限、OCR、自动选项、自动签到或提交」的描述已过时：0.4 起有本地 OCR，0.5 起有无障碍截屏识题。
+- 窗口截屏错误码回退路径、`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的真机文案未逐一触发验证（`ShotPolicyTest` 覆盖映射）。
+- 在不可滚动页点「滚动连拍」文案为「已截取 1 页（画面未变化，已到页底）」，未区分「首屏不可滚动」。
+- 视觉面板较长，多页时需下滑才能看到密钥/同意/发送；键盘弹出会压缩面板。可折叠提示词/诊断（下阶段）。
+- 旧文本预览面板仍带 `FLAG_SECURE`（与视觉面板不一致，有意设置）。
+- v0.3 旧安装签名不同，升级需先卸载；vivo 安装需点「授权本次安装」。
+- 仍为调试签名、仅 arm64-v8a；产品定位「练习/自测」，不得用于真实考试。
