@@ -1229,12 +1229,12 @@ public class Reader extends AccessibilityService {
         final EditText model = Ui.inputField(this, "输入模型 ID", savedModel, 1, 1, false);
         cfgFields.addView(model, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 9));
 
-        cfgFields.addView(Ui.text(this, "可选密钥（仅 HTTPS，不保存）", 11.5f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 4));
-        final EditText key = Ui.inputField(this, "仅内存使用，不落盘", "", 1, 1, true);
+        cfgFields.addView(Ui.text(this, "可选密钥（不保存）", 11.5f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 4));
+        final EditText key = Ui.inputField(this, "仅内存使用，不落盘；HTTP 为明文传输", "", 1, 1, true);
         cfgFields.addView(key, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 8));
 
         final CheckBox agree = new CheckBox(this);
-        agree.setText("接受仅在局域网 HTTP 明文发送测试文字");
+        agree.setText("接受仅在局域网 HTTP 明文发送测试文字（含可选密钥）");
         agree.setTextColor(Ui.INK_SECONDARY);
         agree.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         agree.setButtonTintList(ColorStateList.valueOf(Ui.PRIMARY));
@@ -1335,7 +1335,7 @@ public class Reader extends AccessibilityService {
                     copyBtn.setVisibility(View.GONE);
                     resTitle.setText("网关校验未通过");
                     resTitle.setTextColor(Ui.WARNING);
-                    result.setText("地址无效，或 HTTP 未确认 / 带有密钥");
+                    result.setText("地址无效（HTTP 仅限私有局域网 IP，且需勾选明文确认）");
                     return;
                 }
 

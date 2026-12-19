@@ -139,7 +139,7 @@ public class Main extends Activity {
 
         LinearLayout chipRow2 = Ui.row(this);
         chipRow2.addView(Ui.pill(this, "不自动选择/签到/提交", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow2.addView(Ui.pill(this, "密钥仅限 HTTPS", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
+        chipRow2.addView(Ui.pill(this, "密钥不落盘", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         guardCard.addView(chipRow2);
         content.addView(guardCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
 
