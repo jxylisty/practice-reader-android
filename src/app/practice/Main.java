@@ -155,7 +155,7 @@ public class Main extends Activity {
         Ui.shadow(stepsCard, 1f, 0x1018181B);
         stepsCard.addView(stepRow("1", "开启无障碍悬浮窗", "点击上方按钮进入系统无障碍设置并启用服务"));
         stepsCard.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 34, 10, 0, 10));
-        stepsCard.addView(stepRow("2", "轻点悬浮球展开操作", "支持拖拽贴边吸附；长按可快速触发单页读屏"));
+        stepsCard.addView(stepRow("2", "轻点悬浮球展开操作", "可单页/多页截屏识题（小程序可用）或无障碍读文字"));
         stepsCard.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 34, 10, 0, 10));
         stepsCard.addView(stepRow("3", "编辑预览后按需发送", "删除无关信息再发送给 ZeroGate，密钥不落盘"));
         content.addView(stepsCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 16));
@@ -168,8 +168,8 @@ public class Main extends Activity {
         guardCard.addView(guardHead, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
         LinearLayout chipRow1 = Ui.row(this);
-        chipRow1.addView(Ui.pill(this, "无截图权限", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow1.addView(Ui.pill(this, "无 OCR", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
+        chipRow1.addView(Ui.pill(this, "仅点击时截屏", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
+        chipRow1.addView(Ui.pill(this, "无本地 OCR", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         chipRow1.addView(Ui.pill(this, "不读剪贴板", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         guardCard.addView(chipRow1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
 
