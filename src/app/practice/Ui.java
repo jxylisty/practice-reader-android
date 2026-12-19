@@ -123,6 +123,8 @@ final class Ui {
     static final int IC_EYE_OFF     = 27;
     static final int IC_ZAP         = 28;
     static final int IC_REFRESH     = 29;
+    static final int IC_CAMERA      = 30;
+    static final int IC_IMAGES      = 31;
 
     private static final Typeface TF_MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface TF_REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -713,6 +715,26 @@ final class Ui {
                     c.drawArc(rf, 25f, 295f, false, p);
                     path.moveTo(19.5f, 4.5f); path.lineTo(19.5f, 9.5f); path.lineTo(14.5f, 9.5f);
                     c.drawPath(path, p);
+                    break;
+                case IC_CAMERA:
+                    path.moveTo(4, 8); path.lineTo(7.2f, 8); path.lineTo(9, 5); path.lineTo(15, 5); path.lineTo(16.8f, 8);
+                    path.lineTo(20, 8); path.quadTo(21.5f, 8, 21.5f, 9.5f); path.lineTo(21.5f, 18);
+                    path.quadTo(21.5f, 19.5f, 20, 19.5f); path.lineTo(4, 19.5f);
+                    path.quadTo(2.5f, 19.5f, 2.5f, 18); path.lineTo(2.5f, 9.5f);
+                    path.quadTo(2.5f, 8, 4, 8); path.close();
+                    c.drawPath(path, p);
+                    c.drawCircle(12, 13.4f, 3.4f, p);
+                    break;
+                case IC_IMAGES:
+                    rf.set(6, 4, 21, 16);
+                    c.drawRoundRect(rf, 2, 2, p);
+                    path.moveTo(18, 16); path.lineTo(18, 18.5f); path.quadTo(18, 20, 16.5f, 20);
+                    path.lineTo(4.5f, 20); path.quadTo(3, 20, 3, 18.5f); path.lineTo(3, 8.5f);
+                    path.quadTo(3, 7, 4.5f, 7); path.lineTo(6, 7);
+                    path.moveTo(6.5f, 13.8f); path.lineTo(10.8f, 9.8f); path.lineTo(14, 12.8f);
+                    path.lineTo(16.2f, 11); path.lineTo(20.5f, 14.5f);
+                    c.drawPath(path, p);
+                    c.drawCircle(16.5f, 7.6f, 1.2f, fill);
                     break;
                 default:
                     c.drawCircle(12, 12, 4f, fill);
