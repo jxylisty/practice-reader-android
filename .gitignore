@@ -5,4 +5,5 @@ sdk/
 *.jks
 *.p12
 local.properties
+upstream/
 .env

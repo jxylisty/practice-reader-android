@@ -15,3 +15,9 @@
 0.4-ocr：独立 arm64-v8a 测试版。主界面「本地截图识别 → 选择一张本地截图」使用系统文件选择器；一次处理一张明确选中的图片。Tesseract 简体中文模型随 APK 提供，全程在设备内运行；图片不上传、不留存、不用于自动点击。识别文本只显示在可编辑框中，需你校对和手动复制到预览；不读受保护窗口，也不恢复黑屏截图。分辨率超限或图像接近纯色会拒绝。依赖许可证和权威来源见 THIRD_PARTY.md。
  
 构建：先执行 bash fetch-ocr.sh 下载并核对两项依赖，再设置 Android SDK 后按 build-ocr.sh 打包。仅需下载构建依赖时联网，识别时不需要。没有真机 OCR 结果之前请将安装包视为试验版。
+
+## 0.5 截屏识题（解决微信小程序拿不到节点）
+
+微信小程序（AppBrandUI）的 WebView 不向无障碍服务暴露内部节点，`uiautomator dump` 也只返回空 FrameLayout；因此 0.5 新增 **截屏识题**：悬浮窗点「截屏识题」→ `AccessibilityService.takeScreenshot()`（Android 11+，`canTakeScreenshot="true"`）→ 预览面板显示截屏诊断与可编辑提示词 → 手动点「发送截图给视觉模型」走 OpenAI 兼容网关（`image_url` data URL，可配 `adb reverse` 访问本机 ZeroGate）。图片不落盘、不自动点击、不提交；`FLAG_SECURE` 页面会报错误码并中止。
+
+真机实测：vivo V2309A / Android 16 / 微信小程序「考试系统」截屏 1260x2800 JPEG 148KB，经本机 ZeroGate `gemini-3-flash` 约 3 秒返回题目、选项与正确答案。实现与验证记录见 `docs/VISION-OCR.md`，调研见 `docs/research/01-phone-auto-answer-survey.md`。

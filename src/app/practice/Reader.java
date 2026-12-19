@@ -22,7 +22,7 @@ public class Reader extends AccessibilityService {
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
- @Override protected void onServiceConnected(){instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
+ @Override protected void onServiceConnected(){instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("截屏识题",this::shotQuestion));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
  @Override public void onAccessibilityEvent(AccessibilityEvent e){revision++;if(active&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&e.getPackageName()!=null&&!pkg.contentEquals(e.getPackageName())&&!getPackageName().contentEquals(e.getPackageName()))stop("页面已切换，采集取消");}
  @Override public void onInterrupt(){if(active)stop("采集中断");}
  @Override public void onDestroy(){if(instance==this)instance=null;ui.removeCallbacksAndMessages(null);active=false;armed=null;if(wm!=null){close();if(chip!=null)wm.removeView(chip);}super.onDestroy();}
@@ -116,6 +116,41 @@ public class Reader extends AccessibilityService {
    if(hits.size()==1&&inside(hits.get(0))&&hits.get(0).isCheckable()&&hits.get(0).isChecked()){f.report("已核实：无障碍点击选中本地样例 A（未提交）");return;}
    if(attempt==0){ui.postDelayed(()->verifyFixture(f,id,1),350);return;}
    f.report("发出了点击，但没有核实选中状态；不会重试点击");
+ }
+ void restoreChip(){if(chip!=null&&chip.getParent()==null)wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
+ void shotQuestion(){
+  if(active)stop("已取消");close();
+  if(chip!=null)wm.removeView(chip);
+  ui.postDelayed(()->Shot.capture(this,new Shot.Done(){
+   public void ok(byte[] jpeg,String info){ui.post(()->{restoreChip();visionPreview(jpeg,info);});}
+   public void fail(String message){ui.post(()->{restoreChip();msg(message);});}
+  }),220);
+ }
+ void visionPreview(byte[] jpeg,String info){
+  close();final int token=generation;LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(12));l.setBackgroundColor(0xfff6f8ff);l.addView(button("关闭",this::close));
+  label(l,"截屏成功："+info+"。图片只发送到你填写的网关，不保存、不自动点击。");
+  EditText prompt=f(l,"给视觉模型的提示词",Vision.DEFAULT_PROMPT,2);
+  android.content.SharedPreferences p=getSharedPreferences("endpoint",MODE_PRIVATE);
+  EditText base=f(l,"ZeroGate 地址，如 http://172.19.x.x:7863/v1 或 http://127.0.0.1:7863/v1（adb reverse）",p.getString("base","http://127.0.0.1:7863/v1"),1),model=f(l,"视觉模型 ID，如 gemini-3-flash / qwen3-vl-235b",p.getString("model","gemini-3-flash"),1),key=f(l,"可选密钥（HTTP 明文仅限局域网/本机且需勾选下方同意）","",1);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  CheckBox agree=new CheckBox(this);agree.setText("接受通过局域网/本机明文 HTTP 发送截图、题目文字与可选密钥");l.addView(agree);
+  TextView result=new TextView(this);result.setTextIsSelectable(true);
+  Button[] send={null};send[0]=button("发送截图给视觉模型",()->{
+   String address=base.getText().toString().trim(),id=model.getText().toString().trim(),secret=key.getText().toString().trim(),ask=prompt.getText().toString().trim();
+   if(id.isEmpty()||ask.isEmpty()){result.setText("请填写模型 ID 和提示词");return;}
+   final URL url;try{url=Core.url(address,secret);if("http".equals(url.getProtocol())&&!agree.isChecked())throw new IllegalArgumentException();}catch(Exception e){result.setText("地址无效，或 HTTP 未确认同意");return;}
+   p.edit().putString("base",address).putString("model",id).apply();send[0].setEnabled(false);result.setText("请求中…");
+   new Thread(()->{String ans;try{ans=requestVision(url,secret,id,ask,jpeg);}catch(IOException e){ans=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}catch(Exception e){ans="网关返回格式异常";}final String a=ans;ui.post(()->{if(token==generation){send[0].setEnabled(true);result.setText(a);}});}).start();
+  });l.addView(send[0]);l.addView(result);ScrollView sc=new ScrollView(this);sc.addView(l);panel=sc;
+  int w=Math.min(dp(430),getResources().getDisplayMetrics().widthPixels-dp(24)),h=Math.min(dp(630),getResources().getDisplayMetrics().heightPixels-dp(140));
+  WindowManager.LayoutParams p2=lp(w,Math.max(dp(180),h),0);p2.y=dp(38);p2.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;wm.addView(sc,p2);
+ }
+ static String requestVision(URL u,String secret,String model,String prompt,byte[] jpeg)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)u.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(60000);c.setRequestMethod("POST");c.setDoOutput(true);
+   c.setRequestProperty("Content-Type","application/json; charset=utf-8");if(!secret.isEmpty())c.setRequestProperty("Authorization","Bearer "+secret);
+   byte[] raw=Vision.body(model,prompt,jpeg).getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(raw.length);try(OutputStream out=c.getOutputStream()){out.write(raw);}
+   int s=c.getResponseCode();if(s<200||s>=300)throw new IOException("HTTP "+s);
+   try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>1048576)throw new IOException("oversize");out.write(buf,0,n);}return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8)).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");}
+  }finally{c.disconnect();}
  }
  EditText f(LinearLayout l,String hint,String val,int min){EditText e=new EditText(this);e.setHint(hint);e.setText(val);e.setMinLines(min);l.addView(e);return e;}
  void label(LinearLayout l,String s){TextView t=new TextView(this);t.setText(s);l.addView(t);}
