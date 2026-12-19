@@ -43,5 +43,5 @@ cp upstream/chi_sim.traineddata build/pkg/assets/tessdata/
 if [[ ! -f build/debug.p12 ]]; then
  keytool -genkeypair -keyalg RSA -keysize 2048 -keystore build/debug.p12 -storepass android -alias practice-debug -dname 'CN=Practice Prototype Debug' -validity 3650
 fi
-"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.6-pages-json-arm64.apk build/aligned.apk
-"$T/apksigner" verify --verbose build/PracticeReader-0.6-pages-json-arm64.apk
+"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.7-fold-dedupe-arm64.apk build/aligned.apk
+"$T/apksigner" verify --verbose build/PracticeReader-0.7-fold-dedupe-arm64.apk

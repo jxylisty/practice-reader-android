@@ -8,8 +8,9 @@ final class Answers {
   Item(String n,String a,String o,String r){number=n;answer=a;optionText=o;reason=r;}
  }
  static final class Parsed {
-  final boolean structured;final List<Item> items;final String note;
-  Parsed(boolean s,List<Item> i,String n){structured=s;items=i;note=n==null?"":n;}
+  final boolean structured;final List<Item> items;final String note;final String raw;
+  Parsed(boolean s,List<Item> i,String n){this(s,i,n,"");}
+  Parsed(boolean s,List<Item> i,String n,String r){structured=s;items=i;note=n==null?"":n;raw=r==null?"":r;}
  }
  private Answers(){}
 
@@ -31,7 +32,7 @@ final class Answers {
    }
    i=st+1;
   }
-  return new Parsed(false,new ArrayList<>(),"");
+  return new Parsed(false,new ArrayList<>(),"",content==null?"":content);
  }
 
  /** Extracts one candidate JSON value starting at st, or null when brackets are unbalanced. */
@@ -150,28 +151,86 @@ final class Answers {
   return b.toString();
  }
 
+ /** Key for duplicate question numbers: "3", "3.", "第3题", " 3 " -> "3"; empty when no digits. */
+ static String numberKey(String raw){
+  if(raw==null)return "";
+  String s=raw.trim();
+  if(s.startsWith("第"))s=s.substring(1).trim();
+  while(s.endsWith("题")||s.endsWith(".")||s.endsWith("．")||s.endsWith("。")||s.endsWith("、")||s.endsWith(")")||s.endsWith("）"))s=s.substring(0,s.length()-1).trim();
+  if(s.matches("0+[0-9]+"))s=s.replaceFirst("^0+","");
+  return s;
+ }
+
+ /** Result of collapsing repeated question numbers across multiple screenshots. */
+ static final class Merge {
+  final List<Item> items;final int duplicates;final int filled;final List<String> conflicts;
+  Merge(List<Item> i,int d,int f,List<String> c){items=i;duplicates=d;filled=f;conflicts=c;}
+ }
+
+ /**
+  * Collapses repeated question numbers keeping the first occurrence; empty fields are filled from a later
+  * duplicate, and different non-empty answers are reported as conflicts (the first answer is kept).
+  */
+ static Merge merge(List<Item> items){
+  List<Item> out=new ArrayList<>();
+  Map<String,Integer> at=new LinkedHashMap<>();
+  int duplicates=0,filled=0;List<String> conflicts=new ArrayList<>();
+  if(items!=null)for(Item it:items){
+   String k=numberKey(it.number);
+   if(k.isEmpty()){out.add(it);continue;}
+   Integer pos=at.get(k);
+   if(pos==null){at.put(k,out.size());out.add(it);continue;}
+   duplicates++;
+   Item prev=out.get(pos);
+   String ans=prev.answer,opt=prev.optionText,reason=prev.reason;
+   boolean changed=false;
+   if(ans.isEmpty()&&!it.answer.isEmpty()){ans=it.answer;changed=true;}
+   else if(!ans.isEmpty()&&!it.answer.isEmpty()&&!ans.equals(it.answer))conflicts.add(prev.number+": "+ans+" / "+it.answer);
+   if(opt.isEmpty()&&!it.optionText.isEmpty()){opt=it.optionText;changed=true;}
+   if(reason.isEmpty()&&!it.reason.isEmpty()){reason=it.reason;changed=true;}
+   if(changed){out.set(pos,new Item(prev.number,ans,opt,reason));filled++;}
+  }
+  return new Merge(out,duplicates,filled,conflicts);
+ }
+
  /** Renders a compact answer card + per-question lines, or the raw text when the model did not return JSON. */
- static String render(String content){
-  String raw=content==null?"":content;
-  Parsed p=parse(raw);
-  if(!p.structured)return raw.trim().isEmpty()?"网关返回了空内容":raw.trim();
+ static String render(String content){return render(parse(content==null?"":content));}
+
+ static String render(Parsed p){
+  if(!p.structured){String raw=p.raw==null?"":p.raw.trim();return raw.isEmpty()?"网关返回了空内容":raw;}
+  Merge mg=merge(p.items);
+  List<Item> items=mg.items;
   StringBuilder b=new StringBuilder();
-  if(p.items.isEmpty()){
+  if(items.isEmpty()){
    b.append("未解析到题目（已收到 JSON，但 questions 为空）\n");
   }else{
-   String c=card(p.items);
+   String c=card(items);
    if(!c.isEmpty())b.append("答案卡：").append(c).append("\n\n");
-   for(int i=0;i<p.items.size();i++){
-    Item it=p.items.get(i);
+   for(int i=0;i<items.size();i++){
+    Item it=items.get(i);
     b.append(it.number.isEmpty()?String.valueOf(i+1):it.number).append(". ").append(it.answer.isEmpty()?"?":it.answer);
     if(!it.optionText.isEmpty())b.append("（").append(it.optionText).append("）");
     if(!it.reason.isEmpty())b.append(" — ").append(it.reason);
     b.append("\n");
    }
   }
+  if(mg.duplicates>0)b.append("合并重复题 ").append(mg.duplicates).append(" 条");
+  if(mg.filled>0)b.append("，补齐 ").append(mg.filled).append(" 条");
+  if(mg.duplicates>0&&mg.conflicts.isEmpty())b.append("，无冲突");
+  if(!mg.conflicts.isEmpty()){
+   if(mg.duplicates>0)b.append("；");
+   b.append("答案冲突 ").append(mg.conflicts.size()).append(" 处（保留首次）：").append(join(mg.conflicts,"；"));
+  }
+  if(mg.duplicates>0||!mg.conflicts.isEmpty())b.append("\n");
   if(!p.note.isEmpty())b.append("备注：").append(p.note).append("\n");
   String out=b.toString().trim();
   return out.isEmpty()?"未解析到题目":out;
+ }
+
+ private static String join(List<String> xs,String sep){
+  StringBuilder b=new StringBuilder();
+  for(int i=0;i<xs.size();i++){if(i>0)b.append(sep);b.append(xs.get(i));}
+  return b.toString();
  }
 
  static Object parseValue(String s){

@@ -28,3 +28,10 @@
 - **滚动连拍**：悬浮窗新增「滚动连拍」——`dispatchGesture` 上滑 + 连续 `takeScreenshotOfWindow`，32×32 灰度签名去重检测页底（「画面未变化，已到页底」），最多 6 页；面板显示缩略图，一次请求发多张 `image_url`。需要 `res/xml/reader.xml` 的 `android:canPerformGestures="true"`。
 - **结构化 JSON 答案**：提示词要求只输出 `{"questions":[{"number","answer","option_text","reason"}],"note"}`；`Answers` 解析后显示「答案卡：3-B 4-B 5-D 6-B」+ 逐题依据，可切「查看原始返回」。
 - 产物：`build/PracticeReader-0.6-pages-json-arm64.apk`（versionCode 7，arm64-v8a）。验收见 `docs/test/ux-acceptance-0.6.md`，实现见 `docs/VISION-OCR.md`。
+
+## 0.7 面板折叠与多图答案去重
+
+- **视觉面板折叠**：截屏预览面板默认收起提示词、网关地址、模型 ID 与每页 JPEG 诊断（顶部「展开提示词/网关/诊断」切换），首屏直接可见密钥、HTTP 同意、「发送截图给视觉模型」与「查看原始返回」。
+- **单屏滚动文案**：「滚动连拍」第一页就滚不动时提示「当前页只有一屏或已在页底」，多页后到页底仍为「画面未变化，已到页底」。
+- **多图去重/合并**：`Answers.merge` 按题号（`3`/`第3题`/`03`/`3.`）合并重复题——保留首次、空字段由重复项补齐，不同答案记为冲突（`1: B / C`）并保留首次；渲染追加「合并重复题 N 条，补齐 M 条，无冲突」或冲突提示。
+- 产物：`build/PracticeReader-0.7-fold-dedupe-arm64.apk`（versionCode 8，arm64-v8a）。验收见 `docs/test/ux-acceptance-0.7.md`，实现见 `docs/VISION-OCR.md`。

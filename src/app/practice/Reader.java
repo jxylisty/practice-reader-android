@@ -148,7 +148,7 @@ public class Reader extends AccessibilityService {
    public void ok(final Shot.Frame f){
     ui.post(()->{
      if(token!=generation)return;
-     if(shotMulti&&Pages.repeats(shotSigs,f.sig)){shotWhy="画面未变化，已到页底";finishShots();return;}
+     if(shotMulti&&Pages.repeats(shotSigs,f.sig)){shotWhy=Pages.bottomReason(shots.size());finishShots();return;}
      shots.add(f);shotSigs.add(f.sig);
      if(!shotMulti){finishShots();return;}
      if(Pages.reachedLimit(shots.size(),Vision.MAX_PAGES)){shotWhy="已达 "+Vision.MAX_PAGES+" 页上限";finishShots();return;}
@@ -184,18 +184,23 @@ public class Reader extends AccessibilityService {
   Bitmap out=Bitmap.createScaledBitmap(b,w,h,true);if(out!=b)b.recycle();return out;
  }
  void visionPreview(List<Shot.Frame> frames,String info){
-  close();final int token=generation;lastRaw="";rawShown=false;LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(12));l.setBackgroundColor(0xfff6f8ff);l.addView(button("关闭",this::close));
+  close();final int token=generation;lastRaw="";rawShown=false;LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(12));l.setBackgroundColor(0xfff6f8ff);
+  LinearLayout top=new LinearLayout(this);top.setOrientation(0);top.addView(button("关闭",this::close));Button detailBtn=new Button(this);detailBtn.setText("展开提示词/网关/诊断");detailBtn.setMinWidth(dp(190));top.addView(detailBtn);l.addView(top);
   label(l,(frames.size()>1?"连续截屏：":"截屏成功：")+info+"。图片只发送到你填写的网关，不保存、不自动点击。");
   HorizontalScrollView hs=new HorizontalScrollView(this);LinearLayout row=column();row.setOrientation(0);hs.addView(row);
   for(Shot.Frame fr:frames){Bitmap b=thumb(fr.jpeg);if(b!=null){ImageView iv=new ImageView(this);iv.setImageBitmap(b);iv.setPadding(0,0,dp(6),0);row.addView(iv);}}
   l.addView(hs);
+  LinearLayout detail=column();
   if(frames.size()>1){
    StringBuilder sb=new StringBuilder();for(int i=0;i<frames.size();i++){if(i>0)sb.append("\n");sb.append(i+1).append(") ").append(frames.get(i).info);}
-   label(l,sb.toString());
+   label(detail,sb.toString());
   }
-  EditText prompt=f(l,"给视觉模型的提示词",Vision.DEFAULT_PROMPT,2);
+  EditText prompt=f(detail,"给视觉模型的提示词",Vision.DEFAULT_PROMPT,2);
   android.content.SharedPreferences p=getSharedPreferences("endpoint",MODE_PRIVATE);
-  EditText base=f(l,"ZeroGate 地址，如 http://172.19.x.x:7863/v1 或 http://127.0.0.1:7863/v1（adb reverse）",p.getString("base","http://127.0.0.1:7863/v1"),1),model=f(l,"视觉模型 ID，如 gemini-3-flash / qwen3-vl-235b",p.getString("model","gemini-3-flash"),1),key=f(l,"可选密钥（HTTP 明文仅限局域网/本机且需勾选下方同意）","",1);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  EditText base=f(detail,"ZeroGate 地址，如 http://172.19.x.x:7863/v1 或 http://127.0.0.1:7863/v1（adb reverse）",p.getString("base","http://127.0.0.1:7863/v1"),1),model=f(detail,"视觉模型 ID，如 gemini-3-flash / qwen3-vl-235b",p.getString("model","gemini-3-flash"),1);
+  detail.setVisibility(View.GONE);l.addView(detail);
+  detailBtn.setOnClickListener(v->{boolean show=detail.getVisibility()!=View.VISIBLE;detail.setVisibility(show?View.VISIBLE:View.GONE);detailBtn.setText(show?"收起提示词/网关/诊断":"展开提示词/网关/诊断");});
+  EditText key=f(l,"可选密钥（HTTP 明文仅限局域网/本机且需勾选下方同意）","",1);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   CheckBox agree=new CheckBox(this);agree.setText("接受通过局域网/本机明文 HTTP 发送截图、题目文字与可选密钥");l.addView(agree);
   TextView result=new TextView(this);result.setTextIsSelectable(true);
   Button[] send={null};send[0]=button("发送截图给视觉模型",()->{

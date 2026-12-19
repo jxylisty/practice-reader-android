@@ -1,10 +1,29 @@
-# 题目速读 0.6 (pages + JSON)
+# 题目速读 0.7 (fold + dedupe)
 
-基于 `prototype/local-ocr` 分支的 0.5-vision-ocr。0.6 完成 0.5 遗留的三条下一步：窗口截屏、滚动连拍多页、结构化 JSON 答案。
+基于 `prototype/local-ocr` 分支的 0.6-pages-json。0.7 完成 0.6 遗留的前两条下一步：视觉面板折叠、多图答案按题号去重/合并；并修正单屏滚动连拍文案。
 
-## 0.6 新增
+## 0.7 新增
 
-### 1. 窗口截屏（API 34+）
+### 1. 视觉面板折叠（首屏直达发送区）
+
+- `Reader.visionPreview` 顶部一行：`关闭` + `展开提示词/网关/诊断`（`setMinWidth(dp(190))`）。
+- 提示词、网关地址、模型 ID、每页 JPEG 诊断放入 `detail` 容器，默认 `View.GONE`；点击按钮切换 `VISIBLE`/`GONE`，文案在「展开提示词/网关/诊断」↔「收起提示词/网关/诊断」间切换。
+- 折叠态首屏顺序：关闭/展开 → 标题（`连续截屏：已截取 N 页（…）。图片只发送到你填写的网关，不保存、不自动点击。`）→ 横向缩略图 → 密钥输入框（圆点回显）→ HTTP 同意复选框 → `发送截图给视觉模型` → 结果区 → `查看原始返回`。
+- 单屏文案：`Pages.bottomReason(capturedPages)`——已截 1 页即滚动无变化 → 「当前页只有一屏或已在页底」；≥2 页 → 「画面未变化，已到页底」。
+
+### 2. 多图答案去重/合并
+
+- `Answers.numberKey(raw)`：`3` / `第3题` / `03` / `3.` / `3、` / `3)` → `3`；无数字返回空（此类项不参与合并）。
+- `Answers.merge(items)`：返回 `Merge{items, duplicates, filled, conflicts}`：
+  - 同题号保留首次出现；后续重复项的 `answer/optionText/reason` 仅在首次对应字段为空时补齐（`filled++`）；
+  - 非空且不同的 answer 记为冲突 `题号: 首次 / 冲突`（保留首次）；
+  - 无题号项原样保留、不合并。
+- `Answers.render` 末尾追加：`合并重复题 N 条，补齐 M 条，无冲突`；有冲突时 `合并重复题 N 条；答案冲突 K 处（保留首次）：1: B / C`；无重复时不多输出。
+- 这样模型在多图请求里重复输出同一题（例如跨页重叠题）不会让答案卡重复或自相矛盾；冲突会显式列出供人工核对。
+
+## 保留的 0.6 能力
+
+### 窗口截屏（API 34+）
 
 - `Shot.capture(svc, windowId, done)`：目标窗口 id ≥ 0 且 `Build.VERSION.SDK_INT >= 34` 时调用 `AccessibilityService.takeScreenshotOfWindow(windowId, ...)`，**只截目标应用窗口**，截屏不再包含悬浮窗 chip，因此**不再需要在截屏前移除悬浮窗**（0.5 的 220ms 隐藏等待仅在整屏路径保留）。
 - 窗口截屏失败且可恢复（`ShotPolicy.fallbackAllowed`：1 INTERNAL_ERROR / 4 INVALID_DISPLAY / 5 INVALID_WINDOW）时自动回退整屏 `takeScreenshot(DEFAULT_DISPLAY)`；权限（2）、间隔（3）、受保护（6）不回退，直接提示。
@@ -15,7 +34,7 @@
 
 - chip 新增按钮 **「滚动连拍」**（位于「截屏识题」下方）。
 - 流程：截第 1 页 → 用 `dispatchGesture` 上滑（`ShotPolicy.swipe(frame)`：x=窗口左+30% 宽，y 从 72% 到 28% 高，避开右侧 chip，时长 320ms）→ 等 800ms → 截下一页 → 重复。
-- 停止条件：① 32×32 灰度签名（`Pages.signature`）与已截页的像素平均绝对差 ≤ 6（`Pages.SAME_THRESHOLD`）→ 视为「画面未变化，已到页底」；② 达到 `Vision.MAX_PAGES=6` 页；③ `dispatchGesture` 被拒（提示无法滚动）；④ 某页截屏失败（保留已截页并注明原因）。
+- 停止条件：① 32×32 灰度签名（`Pages.signature`）与已截页的像素平均绝对差 ≤ 6（`Pages.SAME_THRESHOLD`）→ 视为未滚动；已截 1 页时文案「当前页只有一屏或已在页底」，≥2 页时「画面未变化，已到页底」（`Pages.bottomReason`）；② 达到 `Vision.MAX_PAGES=6` 页；③ `dispatchGesture` 被拒（提示无法滚动）；④ 某页截屏失败（保留已截页并注明原因）。
 - `res/xml/reader.xml` 新增 `android:canPerformGestures="true"`（缺此项时 `dispatchGesture` 静默不滚动——0.6 开发中实测的 P0，已修）。
 - 面板显示横向缩略图（每张 120dp 高）+ 每页 JPEG 大小/质量诊断；一次请求把 1..6 张 JPEG 全部作为 `image_url` data URL 发给视觉模型（`Vision.body(model,prompt,List<byte[]>)`，单张 ≤ 2MB，最多 8 张），提示词要求「多张图是同一份试卷的不同滚动位置，重复题目只保留一次」。
 - 单张上限 `Vision.MAX_JPEG_BYTES=2,000,000`；`readTimeout` 多图 90s。
@@ -40,21 +59,22 @@
 
 1. `bash fetch-ocr.sh` 下载并校验 `upstream/tess.aar` 与 `upstream/chi_sim.traineddata`。
 2. 设 `ANDROID_HOME` 后运行 `bash build.sh` 或 `bash build-ocr.sh`。
-3. 产物：`build/PracticeReader-0.6-pages-json-arm64.apk`（仅 arm64-v8a，debug 签名，versionCode 7）。
-4. host 测试（9 个）：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest(21) / ShotPolicyTest(27) / PagesTest(22) / AnswersTest(28)。
+3. 产物：`build/PracticeReader-0.7-fold-dedupe-arm64.apk`（仅 arm64-v8a，debug 签名，versionCode 8）。
+4. host 测试（9 个）：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest(21) / ShotPolicyTest(27) / PagesTest(24) / AnswersTest(58)。
 
 ## 真机实测（vivo V2309A / Android 16 / 微信小程序「考试系统」）
 
-- 窗口截屏：`截屏成功：窗口 #253 · 原图 1260x2800 … JPEG 132 KB，质量 85`，内容不含悬浮窗。
-- 滚动连拍：页面中部触发 → 3 页（JPEG 120/145/171 KB），`连续截屏：已截取 3 页（画面未变化，已到页底）`；页底触发 → 1 页自动停。
-- 结构化答案：3 页请求返回 JSON，渲染「答案卡：3-B 4-B 5-D 6-B」，逐题含选项全文与依据；「查看原始返回」确认原始 JSON 与卡片一致。
-- 详见 `docs/test/ux-acceptance-0.6.md` 与 `docs/test/shots-0.6/`。
+- 0.7 面板折叠：滚动连拍 6 页后面板首屏直接显示 密钥 / 同意 / 发送 / 查看原始返回，提示词与逐页诊断在「展开提示词/网关/诊断」内；6 页请求（JPEG 148/159/160/138/167/182 KB）返回「答案卡：7-B 8-D 9-D 10-C 11-C 12-D 13-D」。
+- 0.6 窗口截屏：`截屏成功：窗口 #253 · 原图 1260x2800 … JPEG 132 KB，质量 85`，内容不含悬浮窗。
+- 0.6 滚动连拍：页面中部触发 → 3 页（JPEG 120/145/171 KB），`连续截屏：已截取 3 页（画面未变化，已到页底）`；页底触发 → 1 页自动停。
+- 0.6 结构化答案：3 页请求返回 JSON，渲染「答案卡：3-B 4-B 5-D 6-B」，逐题含选项全文与依据；「查看原始返回」确认原始 JSON 与卡片一致。
+- 详见 `docs/test/ux-acceptance-0.6.md`、`docs/test/ux-acceptance-0.7.md` 与 `docs/test/shots-0.6/`、`docs/test/shots-0.7/`。
 
 ## 已知问题 / 待办
 
-- 窗口截屏错误码回退路径、`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的真机文案未逐一触发验证（`ShotPolicyTest` 覆盖映射）。
-- 在不可滚动页点「滚动连拍」文案为「已截取 1 页（画面未变化，已到页底）」，未区分「首屏不可滚动」。
-- 视觉面板较长，多页时需下滑才能看到密钥/同意/发送；键盘弹出会压缩面板。可折叠提示词/诊断（下阶段）。
+- 窗口截屏错误码回退路径、`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的真机文案未逐一触发验证（`ShotPolicyTest` 覆盖映射）；错误码 6 待用户提供可安全打开的测试页面后验证。
+- 键盘弹出仍会压缩面板（`SOFT_INPUT_ADJUST_RESIZE`），输入密钥时需按返回键收键盘；密钥框圆点回显。
+- 多图请求耗时随页数增加（6 页约 12 秒；`readTimeout` 90s）。
 - 旧文本预览面板仍带 `FLAG_SECURE`（与视觉面板不一致，有意设置）。
 - v0.3 旧安装签名不同，升级需先卸载；vivo 安装需点「授权本次安装」。
 - 仍为调试签名、仅 arm64-v8a；产品定位「练习/自测」，不得用于真实考试。

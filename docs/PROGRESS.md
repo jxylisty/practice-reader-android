@@ -22,6 +22,26 @@
 
 - `res/xml/reader.xml` 缺 `android:canPerformGestures="true"` → `dispatchGesture` 静默不滚动、`滚动连拍` 误停 1 页。补齐后 `capabilities=161`，真机复测 3 页。
 
+## 阶段三：完成下一步（0.7-fold-dedupe，本阶段完成）
+
+| 交付物 | 状态 | 说明 |
+|---|---|---|
+| D1 视觉面板折叠 + 单屏文案 | DONE | `visionPreview` 顶部「关闭 / 展开提示词/网关/诊断」，提示词、网关地址、模型 ID、逐页诊断默认 `GONE`，密钥/同意/发送/查看原始返回在首屏；`Pages.bottomReason`：1 页 →「当前页只有一屏或已在页底」，≥2 页 →「画面未变化，已到页底」 |
+| D2 多图答案去重/合并 | DONE | `Answers.numberKey`（`3`/`第3题`/`03`/`3.` → `3`）+ `Answers.merge`：同题号保留首次、空字段由重复项补齐、非空不同答案记冲突并保留首次；渲染追加「合并重复题 N 条，补齐 M 条，无冲突」或「；答案冲突 K 处（保留首次）：1: B / C」 |
+| D3 截屏错误码真机验证 | 部分 | 「设置」App 实测分窗口 + 滚动连拍 3 页正常（非 FLAG_SECURE）；错误码 2/3/6 真机文案待用户提供测试页面（此前 `ShotPolicyTest` 覆盖映射）；误开银行类 App 已 `force-stop`，未读取/上传内容 |
+| D4 host 测试 + 构建 + 真机安装 | DONE | 9 测试 171 checks（Pages 24、Answers 58）；0.7 versionCode 8 非 debuggable 已装真机 |
+| D5 真机验收 + 文档 + 提交 | DONE | `docs/test/ux-acceptance-0.7.md` + `shots-0.7/`；VISION-OCR/00-index/PROGRESS/README 更新；commit+push |
+
+### 遗留（未做 / 下阶段）
+
+- 截屏错误码 2（无权限）、3（间隔过短）、6（FLAG_SECURE）的真机文案（待用户提供测试页面；`ShotPolicyTest` 27 checks 覆盖映射）；Android 11–13 整屏回退路径仅代码路径。
+- 键盘弹出仍会压缩面板（`SOFT_INPUT_ADJUST_RESIZE`），输入密钥时需按返回键收键盘；密钥框已圆点回显。
+- 多图请求耗时随页数增加（6 页约 12 秒；`readTimeout` 90s）。
+- 旧文本预览面板 `FLAG_SECURE` 与视觉面板不一致（P3，有意）
+- v0.3 旧签名升级需卸载；APK 仅 arm64-v8a、debug 签名。
+- `run-as` 读 shared_prefs 在非 debuggable 包上不可用（`package not debuggable`）；密钥不落盘由代码（仅 `putString("base")/putString("model")`）与 0.5 验收保证。
+- 合规/风控：产品定位「练习/自测」，不自动点击/提交；不得用于真实考试。
+
 ## 遗留（未做 / 下阶段）
 
 - 观测项（P2）：不可滚动页点「滚动连拍」文案为「画面未变化，已到页底」（未区分首屏不可滚动）；视觉面板较长需下滑才能到密钥/同意/发送，键盘弹出会压缩面板（可折叠提示词/诊断）；多图请求耗时随页数增加（已设 90s 超时）。
@@ -33,6 +53,6 @@
 
 ## 关键文件
 
-- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`、`docs/test/ux-acceptance-0.6.md`
+- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`、`docs/test/ux-acceptance-0.6.md`、`docs/test/ux-acceptance-0.7.md`
 - `src/app/practice/{Shot,ShotPolicy,Pages,Vision,Answers,Reader,Core}.java`、`res/xml/reader.xml`
-- `build/PracticeReader-0.6-pages-json-arm64.apk`（8.14 MB，不入库）
+- `build/PracticeReader-0.7-fold-dedupe-arm64.apk`（8.14 MB，不入库）

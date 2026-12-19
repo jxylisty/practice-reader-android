@@ -45,4 +45,9 @@ final class Pages {
  static String summary(int pages,String why){
   return "已截取 "+pages+" 页"+(why==null||why.isEmpty()?"":"（"+why+"）");
  }
+
+ /** Reason for a scroll that produced no visual change: one captured page means the page is one screen or already at the bottom. */
+ static String bottomReason(int capturedPages){
+  return capturedPages<=1?"当前页只有一屏或已在页底":"画面未变化，已到页底";
+ }
 }

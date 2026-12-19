@@ -1,6 +1,7 @@
 package app.practice;
 public class AnswersTest{
- static void eq(Object a,Object b){if(!java.util.Objects.equals(a,b))throw new AssertionError(a+" != "+b);}
+ static int n;
+ static void eq(Object a,Object b){n++;if(!java.util.Objects.equals(a,b))throw new AssertionError(a+" != "+b);}
  public static void main(String[] x){
   Answers.Parsed p=Answers.parse("{\"questions\":[{\"number\":\"1\",\"answer\":\"B\",\"option_text\":\"脾\",\"reason\":\"肝属木，木克土\"},{\"number\":2,\"answer\":\"B. 脾\",\"option_text\":\"脾\",\"reason\":\"命门之火\"}],\"note\":\"第3题看不清\"}");
   eq(true,p.structured);
@@ -60,6 +61,47 @@ public class AnswersTest{
   eq(1,z.items.size());
   eq("",Answers.card(z.items));
 
-  System.out.println("28 answers checks passed");
+  // numberKey normalization for duplicate detection
+  eq("3",Answers.numberKey("3"));
+  eq("3",Answers.numberKey("第3题"));
+  eq("3",Answers.numberKey(" 03 "));
+  eq("3",Answers.numberKey("3."));
+  eq("",Answers.numberKey(""));
+  eq("",Answers.numberKey(null));
+
+  // merge keeps first occurrence, fills empty fields from duplicates, reports conflicting answers
+  Answers.Parsed d=Answers.parse("{\"questions\":[{\"number\":\"1\",\"answer\":\"B\",\"option_text\":\"脾\"},{\"number\":\"第1题\",\"answer\":\"B\",\"reason\":\"木克土\"},{\"number\":\"2\",\"answer\":\"\"},{\"number\":\"02\",\"answer\":\"C\",\"option_text\":\"肾\"}]}");
+  Answers.Merge mg=Answers.merge(d.items);
+  eq(2,mg.items.size());
+  eq(2,mg.duplicates);
+  eq(2,mg.filled);
+  eq(0,mg.conflicts.size());
+  eq("脾",mg.items.get(0).optionText);
+  eq("木克土",mg.items.get(0).reason);
+  eq("C",mg.items.get(1).answer);
+  eq("肾",mg.items.get(1).optionText);
+  eq("1-B 2-C",Answers.card(mg.items));
+  String dm=Answers.render("{\"questions\":[{\"number\":\"1\",\"answer\":\"B\"},{\"number\":\"1\",\"answer\":\"B\"},{\"number\":\"2\",\"answer\":\"\"},{\"number\":\"02\",\"answer\":\"C\"}]}");
+  eq(true,dm.startsWith("答案卡：1-B 2-C\n\n1. B\n2. C\n合并重复题 2 条，补齐 1 条，无冲突"));
+
+  // conflicting duplicate answers: first kept, conflict reported
+  Answers.Parsed cf=Answers.parse("{\"questions\":[{\"number\":\"1\",\"answer\":\"B\"},{\"number\":\"1\",\"answer\":\"C\"}]}");
+  Answers.Merge cm=Answers.merge(cf.items);
+  eq(1,cm.items.size());
+  eq("B",cm.items.get(0).answer);
+  eq(1,cm.duplicates);
+  eq(0,cm.filled);
+  eq(1,cm.conflicts.size());
+  eq("1: B / C",cm.conflicts.get(0));
+  eq(true,Answers.render("{\"questions\":[{\"number\":\"1\",\"answer\":\"B\"},{\"number\":\"1\",\"answer\":\"C\"}]}").contains("合并重复题 1 条；答案冲突 1 处（保留首次）：1: B / C"));
+
+  // items without a number are never merged
+  Answers.Parsed nn=Answers.parse("{\"questions\":[{\"answer\":\"A\"},{\"answer\":\"B\"}]}");
+  Answers.Merge nm=Answers.merge(nn.items);
+  eq(2,nm.items.size());
+  eq(0,nm.duplicates);
+  eq(0,Answers.merge(null).items.size());
+
+  System.out.println(n+" answers checks passed");
  }
 }
