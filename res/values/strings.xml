@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">题目速读</string>
+    <string name="service_label">题目速读悬浮窗</string>
+    <string name="service_desc">仅在你主动点击悬浮窗时读取文字或截屏识题（多页截屏可自动上滑翻页）；不读剪贴板、不自动提交。预览确认后才向你配置的网关发送。</string>
+</resources>
