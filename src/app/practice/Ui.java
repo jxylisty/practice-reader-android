@@ -31,6 +31,7 @@ import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 /**
@@ -117,6 +118,11 @@ final class Ui {
     static final int IC_CHEV_DOWN   = 22;
     static final int IC_CHEV_UP     = 23;
     static final int IC_MINUS       = 24;
+    static final int IC_KEY         = 25;
+    static final int IC_EYE         = 26;
+    static final int IC_EYE_OFF     = 27;
+    static final int IC_ZAP         = 28;
+    static final int IC_REFRESH     = 29;
 
     private static final Typeface TF_MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface TF_REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -466,6 +472,18 @@ final class Ui {
         return e;
     }
 
+    static Switch styledSwitch(Context c, boolean checked) {
+        Switch sw = new Switch(c);
+        sw.setChecked(checked);
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        sw.setThumbTintList(new ColorStateList(states, new int[]{0xFFFFFFFF, 0xFFFFFFFF}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{PRIMARY, BORDER_STRONG}));
+        return sw;
+    }
+
     static void setEnabledVisual(View v, boolean enabled) {
         v.setEnabled(enabled);
         v.setAlpha(enabled ? 1f : 0.52f);
@@ -664,6 +682,37 @@ final class Ui {
                     break;
                 case IC_MINUS:
                     c.drawLine(6, 12, 18, 12, p);
+                    break;
+                case IC_KEY:
+                    c.drawCircle(8, 15.2f, 4.2f, p);
+                    path.moveTo(11.1f, 12.1f); path.lineTo(20, 3.2f);
+                    path.moveTo(16.2f, 7); path.lineTo(19.2f, 10);
+                    path.moveTo(13.8f, 9.4f); path.lineTo(16.2f, 11.8f);
+                    c.drawPath(path, p);
+                    break;
+                case IC_EYE:
+                    path.moveTo(2.5f, 12); path.quadTo(12, 4.5f, 21.5f, 12);
+                    path.quadTo(12, 19.5f, 2.5f, 12); path.close();
+                    c.drawPath(path, p);
+                    c.drawCircle(12, 12, 3f, p);
+                    break;
+                case IC_EYE_OFF:
+                    path.moveTo(2.5f, 12); path.quadTo(12, 4.5f, 21.5f, 12);
+                    path.quadTo(12, 19.5f, 2.5f, 12); path.close();
+                    c.drawPath(path, p);
+                    c.drawCircle(12, 12, 3f, p);
+                    c.drawLine(4, 4, 20, 20, p);
+                    break;
+                case IC_ZAP:
+                    path.moveTo(13.2f, 2.5f); path.lineTo(4.5f, 13.5f); path.lineTo(11.6f, 13.5f);
+                    path.lineTo(10.8f, 21.5f); path.lineTo(19.5f, 10.5f); path.lineTo(12.4f, 10.5f); path.close();
+                    c.drawPath(path, p);
+                    break;
+                case IC_REFRESH:
+                    rf.set(4.5f, 4.5f, 19.5f, 19.5f);
+                    c.drawArc(rf, 25f, 295f, false, p);
+                    path.moveTo(19.5f, 4.5f); path.lineTo(19.5f, 9.5f); path.lineTo(14.5f, 9.5f);
+                    c.drawPath(path, p);
                     break;
                 default:
                     c.drawCircle(12, 12, 4f, fill);

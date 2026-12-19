@@ -64,9 +64,7 @@ public class Reader extends AccessibilityService {
     private static final int TONE_DANGER  = 3;
 
     private static final int EDGE_MARGIN_DP = 10;
-    private static final int BUBBLE_SIZE_DP = 48;
-    private static final int BUBBLE_WRAP_DP = 56;
-    private static final int DOCK_WIDTH_DP  = 206;
+    private static final int DOCK_WIDTH_DP  = 214;
     private static final long IDLE_DIM_MS   = 3500L;
 
     static Reader instance;
@@ -77,6 +75,7 @@ public class Reader extends AccessibilityService {
     ValueAnimator snapAnim;
     int dockMode = MODE_BUBBLE;
     boolean dockRight = true;
+    int bubbleSizeDp = SettingsStore.DEFAULT_BUBBLE_DP;
     boolean destroyed;
     int savedBubbleY = -1;
     int touchSlop;
@@ -97,8 +96,8 @@ public class Reader extends AccessibilityService {
 
     private final Runnable dimRunnable = new Runnable() {
         @Override public void run() {
-            if (chip != null && dockMode == MODE_BUBBLE && panel == null) {
-                chip.animate().alpha(0.68f).setDuration(260).start();
+            if (chip != null && dockMode == MODE_BUBBLE && panel == null && SettingsStore.idleDim(Reader.this)) {
+                chip.animate().alpha(SettingsStore.dimAlphaPercent(Reader.this) / 100f).setDuration(260).start();
             }
         }
     };
@@ -140,16 +139,28 @@ public class Reader extends AccessibilityService {
         return getResources().getDisplayMetrics();
     }
 
-    private SharedPreferences overlayPrefs() {
-        return getSharedPreferences("overlay", MODE_PRIVATE);
-    }
-
     private void saveOverlayPos() {
         if (chipLp == null) return;
-        overlayPrefs().edit()
-                .putBoolean("right", dockRight)
-                .putInt("y", chipLp.y)
-                .apply();
+        SettingsStore.saveBubblePos(this, dockRight, chipLp.y);
+    }
+
+    private int bubbleWrapDp() {
+        return bubbleSizeDp + 8;
+    }
+
+    void applyOverlaySettings(boolean resetPos) {
+        if (destroyed || wm == null) return;
+        bubbleSizeDp = SettingsStore.bubbleDp(this);
+        dockRight = SettingsStore.dockRight(this);
+        if (resetPos) {
+            savedBubbleY = clampY(Math.round(metrics().heightPixels * 0.24f), dp(bubbleWrapDp()));
+            dockRight = true;
+        } else {
+            savedBubbleY = clampY(SettingsStore.savedBubbleY(this, Math.round(metrics().heightPixels * 0.24f)), dp(bubbleWrapDp()));
+        }
+        if (panel == null) {
+            renderChip();
+        }
     }
 
     private WindowManager.LayoutParams baseLp(int w, int h, int flags, int gravity) {
@@ -208,7 +219,7 @@ public class Reader extends AccessibilityService {
             });
             return;
         }
-        if (destroyed || wm == null) {
+        if (destroyed || wm == null || !SettingsStore.toastPillEnabled(this)) {
             Toast.makeText(this, s, Toast.LENGTH_LONG).show();
             return;
         }
@@ -280,10 +291,10 @@ public class Reader extends AccessibilityService {
         destroyed = false;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        SharedPreferences prefs = overlayPrefs();
-        dockRight = prefs.getBoolean("right", true);
+        bubbleSizeDp = SettingsStore.bubbleDp(this);
+        dockRight = SettingsStore.dockRight(this);
         int defaultY = Math.round(metrics().heightPixels * 0.24f);
-        savedBubbleY = clampY(prefs.getInt("y", defaultY), dp(BUBBLE_WRAP_DP));
+        savedBubbleY = clampY(SettingsStore.savedBubbleY(this, defaultY), dp(bubbleWrapDp()));
         dockMode = MODE_BUBBLE;
         renderChip();
     }
@@ -294,8 +305,8 @@ public class Reader extends AccessibilityService {
         if (destroyed) return;
         if (chip != null && chipLp != null) {
             if (dockMode == MODE_BUBBLE) {
-                savedBubbleY = clampY(chipLp.y, dp(BUBBLE_WRAP_DP));
-                chipLp.x = edgeX(dockRight, dp(BUBBLE_WRAP_DP));
+                savedBubbleY = clampY(chipLp.y, dp(bubbleWrapDp()));
+                chipLp.x = edgeX(dockRight, dp(bubbleWrapDp()));
                 chipLp.y = savedBubbleY;
                 safeUpdate(chip, chipLp);
             } else {
@@ -375,7 +386,7 @@ public class Reader extends AccessibilityService {
             chip.animate().cancel();
             chip.setAlpha(1f);
         }
-        if (dockMode == MODE_BUBBLE && panel == null) {
+        if (dockMode == MODE_BUBBLE && panel == null && SettingsStore.idleDim(this)) {
             ui.postDelayed(dimRunnable, IDLE_DIM_MS);
         }
     }
@@ -417,16 +428,18 @@ public class Reader extends AccessibilityService {
     }
 
     private void buildBubble() {
-        final int bodyPx = dp(BUBBLE_SIZE_DP);
-        final int wrapPx = dp(BUBBLE_WRAP_DP);
+        bubbleSizeDp = SettingsStore.bubbleDp(this);
+        final int bodyPx = dp(bubbleSizeDp);
+        final int wrapPx = dp(bubbleWrapDp());
         FrameLayout wrap = new FrameLayout(this);
 
         // Frosted Obsidian Circular Body (centered inside larger wrapper so badge & shadow never clip)
         FrameLayout body = new FrameLayout(this);
         body.setBackground(Ui.rippleCircle(Ui.FLOAT_BG, Ui.FLOAT_RIPPLE, Ui.FLOAT_BORDER, Ui.dpF(this, 1)));
         Ui.shadow(body, 6f, 0x66000000);
-        ImageView icon = Ui.iconView(this, Ui.IC_BRAND, Ui.FLOAT_INK, 21);
-        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER);
+        int iconDp = Math.round(bubbleSizeDp * 0.44f);
+        ImageView icon = Ui.iconView(this, Ui.IC_BRAND, Ui.FLOAT_INK, iconDp);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER);
         body.addView(icon, iconLp);
         wrap.addView(body, new FrameLayout.LayoutParams(bodyPx, bodyPx, Gravity.CENTER));
 
@@ -445,18 +458,19 @@ public class Reader extends AccessibilityService {
         chipLp.y = y;
 
         final FrameLayout bubbleWrap = wrap;
-        attachDragBehavior(wrap, wrapPx, wrapPx, true, new Runnable() {
-            @Override public void run() {
-                dockMode = MODE_DOCK;
-                renderChip();
-            }
-        }, new Runnable() {
+        Runnable longAction = SettingsStore.longPressScan(this) ? new Runnable() {
             @Override public void run() {
                 Ui.haptic(bubbleWrap, android.view.HapticFeedbackConstants.LONG_PRESS);
                 showPill("快速读屏中…", TONE_INFO);
                 begin(false);
             }
-        });
+        } : null;
+        attachDragBehavior(wrap, wrapPx, wrapPx, true, new Runnable() {
+            @Override public void run() {
+                dockMode = MODE_DOCK;
+                renderChip();
+            }
+        }, longAction);
 
         wrap.setContentDescription("题目速读悬浮球，轻点展开，长按读屏");
         chip = wrap;
@@ -516,7 +530,7 @@ public class Reader extends AccessibilityService {
 
         card.addView(Ui.divider(this, Ui.FLOAT_DIVIDER), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), 2, 9, 2, 8));
 
-        // Footer Mini Actions
+        // Footer Mini Actions (Home / Settings / Disable)
         LinearLayout footer = Ui.row(this);
         footer.addView(dockMiniButton(Ui.IC_HOME, Ui.FLOAT_INK, "主页", new Runnable() {
             @Override public void run() {
@@ -526,13 +540,19 @@ public class Reader extends AccessibilityService {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 startActivity(i);
             }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 3, 0));
+        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 2, 0));
+
+        footer.addView(dockMiniButton(Ui.IC_SETTINGS, Ui.PRIMARY_LIGHT, "设置", new Runnable() {
+            @Override public void run() {
+                openSettings(SettingsActivity.TAB_OVERLAY);
+            }
+        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2, 0, 2, 0));
 
         footer.addView(dockMiniButton(Ui.IC_POWER, Ui.DANGER_LIGHT, "关闭", new Runnable() {
             @Override public void run() {
                 disableSelf();
             }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 0, 0));
+        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2, 0, 0, 0));
         card.addView(footer);
 
         // Estimate dock height for clamping so it never clips off bottom
@@ -574,15 +594,29 @@ public class Reader extends AccessibilityService {
         return tile;
     }
 
+    private void openSettings(String tab) {
+        if (panel != null) {
+            safeRemove(panel);
+            panel = null;
+            generation++;
+        }
+        dockMode = MODE_BUBBLE;
+        renderChip();
+        Intent i = new Intent(Reader.this, SettingsActivity.class);
+        i.putExtra(SettingsActivity.EXTRA_TAB, tab);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        startActivity(i);
+    }
+
     private LinearLayout dockMiniButton(int icon, int color, String label, final Runnable onClick) {
         LinearLayout b = Ui.row(this);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(8), dp(8), dp(8), dp(8));
+        b.setPadding(dp(4), dp(8), dp(4), dp(8));
         b.setBackground(Ui.rippleRound(Ui.FLOAT_TILE, Ui.FLOAT_RIPPLE, Ui.dpF(this, 10), 0, 0));
         b.setClickable(true);
         b.setFocusable(true);
-        b.addView(Ui.iconView(this, icon, color, 14), Ui.lpM(this, dp(14), dp(14), 0, 0, 5, 0));
-        b.addView(Ui.text(this, label, 12f, color, true));
+        b.addView(Ui.iconView(this, icon, color, 13), Ui.lpM(this, dp(13), dp(13), 0, 0, 4, 0));
+        b.addView(Ui.text(this, label, 11.2f, color, true));
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Ui.tapHaptic(v);
@@ -1195,60 +1229,59 @@ public class Reader extends AccessibilityService {
             }
         });
 
-        // Collapsible ZeroGate Config Card
-        final SharedPreferences p = getSharedPreferences("endpoint", MODE_PRIVATE);
-        String savedBase = p.getString("base", "");
-        String savedModel = p.getString("model", "");
-        final boolean hasConfig = !savedBase.trim().isEmpty() && !savedModel.trim().isEmpty();
+        // Compact API Gateway Summary Card (configure in dedicated SettingsActivity)
+        String savedBase = SettingsStore.base(this);
+        String savedModel = SettingsStore.model(this);
+        boolean hasConfig = !savedBase.isEmpty() && !savedModel.isEmpty();
+        boolean hasKey = SettingsStore.hasKey(this);
 
-        LinearLayout cfgCard = Ui.card(this, Ui.SURFACE_SOFT, 14, Ui.BORDER, 12, 10);
-        LinearLayout cfgToggle = Ui.row(this);
-        cfgToggle.setClickable(true);
-        cfgToggle.setFocusable(true);
-        cfgToggle.setPadding(dp(2), dp(2), dp(2), dp(2));
-        cfgToggle.addView(Ui.iconView(this, Ui.IC_SETTINGS, Ui.PRIMARY, 15), Ui.lpM(this, dp(15), dp(15), 0, 0, 7, 0));
-        cfgToggle.addView(Ui.text(this, "ZeroGate 网关设置", 12.8f, Ui.INK, true), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final LinearLayout cfgBadgeSlot = Ui.row(this);
-        cfgBadgeSlot.addView(hasConfig
-                ? Ui.pill(this, "已配置", Ui.SUCCESS_BG, Ui.SUCCESS, Ui.SUCCESS_BORDER, false, 0)
-                : Ui.pill(this, "待填写", Ui.WARNING_BG, Ui.WARNING, Ui.WARNING_BORDER, false, 0));
-        cfgToggle.addView(cfgBadgeSlot, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 6, 0));
-        final ImageView cfgChev = Ui.iconView(this, hasConfig ? Ui.IC_CHEV_DOWN : Ui.IC_CHEV_UP, Ui.INK_MUTED, 16);
-        cfgToggle.addView(cfgChev);
-        cfgCard.addView(cfgToggle);
+        LinearLayout cfgCard = Ui.row(this);
+        cfgCard.setPadding(dp(12), dp(10), dp(10), dp(10));
+        cfgCard.setBackground(Ui.roundRect(
+                hasConfig ? Ui.SURFACE_SOFT : Ui.WARNING_BG,
+                Ui.dpF(this, 14),
+                hasConfig ? Ui.BORDER : Ui.WARNING_BORDER,
+                Ui.dpF(this, 1)
+        ));
+        cfgCard.addView(
+                Ui.iconBadge(this, Ui.IC_KEY, hasConfig ? Ui.PRIMARY : Ui.WARNING_ICON, hasConfig ? Ui.PRIMARY_SOFT : Ui.SURFACE, hasConfig ? Ui.PRIMARY_BORDER : Ui.WARNING_BORDER, 32, 16, 9),
+                Ui.lpM(this, dp(32), dp(32), 0, 0, 10, 0)
+        );
+        LinearLayout cfgMeta = Ui.col(this);
+        LinearLayout cfgTop = Ui.row(this);
+        cfgTop.addView(Ui.text(this, hasConfig ? savedModel : "尚未配置 API 网关", 12.4f, hasConfig ? Ui.INK : Ui.WARNING, true),
+                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (hasConfig) {
+            cfgTop.addView(Ui.pill(
+                    this,
+                    hasKey ? "已填密钥" : "无密钥",
+                    hasKey ? Ui.SUCCESS_BG : Ui.SURFACE_MUTED,
+                    hasKey ? Ui.SUCCESS : Ui.INK_MUTED,
+                    hasKey ? Ui.SUCCESS_BORDER : Ui.BORDER,
+                    false, 0
+            ), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
+        }
+        cfgMeta.addView(cfgTop);
+        String hostSub = hasConfig
+                ? savedBase.replaceFirst("^https?://", "") + (savedBase.startsWith("http://") ? (SettingsStore.httpConfirmed(this) ? " · 已确认 HTTP" : " · 需确认 HTTP") : "")
+                : "点击右侧「设置」填写地址、模型与密钥";
+        TextView cfgSub = Ui.text(this, hostSub, 11f, hasConfig ? Ui.INK_MUTED : Ui.WARNING, false);
+        cfgSub.setSingleLine(true);
+        cfgMeta.addView(cfgSub, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 2, 0, 0));
+        cfgCard.addView(cfgMeta, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 8, 0));
 
-        final LinearLayout cfgFields = Ui.col(this);
-        cfgFields.setVisibility(hasConfig ? View.GONE : View.VISIBLE);
-        cfgFields.addView(Ui.divider(this, Ui.BORDER), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), 0, 9, 0, 9));
-
-        cfgFields.addView(Ui.text(this, "网关地址", 11.5f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 4));
-        final EditText base = Ui.inputField(this, "如 http://192.168.x.x:7863/v1", savedBase, 1, 1, false);
-        cfgFields.addView(base, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 9));
-
-        cfgFields.addView(Ui.text(this, "模型 ID", 11.5f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 4));
-        final EditText model = Ui.inputField(this, "输入模型 ID", savedModel, 1, 1, false);
-        cfgFields.addView(model, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 9));
-
-        cfgFields.addView(Ui.text(this, "可选密钥（不保存）", 11.5f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 4));
-        final EditText key = Ui.inputField(this, "仅内存使用，不落盘；HTTP 为明文传输", "", 1, 1, true);
-        cfgFields.addView(key, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 8));
-
-        final CheckBox agree = new CheckBox(this);
-        agree.setText("接受仅在局域网 HTTP 明文发送测试文字（含可选密钥）");
-        agree.setTextColor(Ui.INK_SECONDARY);
-        agree.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        agree.setButtonTintList(ColorStateList.valueOf(Ui.PRIMARY));
-        cfgFields.addView(agree);
-
-        cfgCard.addView(cfgFields);
-        cfgToggle.setOnClickListener(new View.OnClickListener() {
+        LinearLayout goCfgBtn = Ui.row(this);
+        goCfgBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        goCfgBtn.setBackground(Ui.rippleRound(Ui.SURFACE, Ui.RIPPLE_PRIMARY, Ui.dpF(this, 9), Ui.BORDER, Ui.dpF(this, 1)));
+        goCfgBtn.setClickable(true);
+        goCfgBtn.addView(Ui.text(this, "设置", 11.8f, Ui.PRIMARY, true));
+        goCfgBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Ui.tapHaptic(v);
-                boolean show = cfgFields.getVisibility() != View.VISIBLE;
-                cfgFields.setVisibility(show ? View.VISIBLE : View.GONE);
-                cfgChev.setImageDrawable(new Ui.IconDrawable(show ? Ui.IC_CHEV_UP : Ui.IC_CHEV_DOWN, Ui.INK_MUTED, Ui.dpF(Reader.this, 1.9f)));
+                openSettings(SettingsActivity.TAB_API);
             }
         });
+        cfgCard.addView(goCfgBtn);
         bodyCol.addView(cfgCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
 
         // Result Card (shown lazily when sending or after response)
@@ -1301,47 +1334,50 @@ public class Reader extends AccessibilityService {
         }), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 8, 0));
 
         final LinearLayout[] sendRef = {null};
-        sendRef[0] = Ui.primaryButton(this, "发送给 ZeroGate", Ui.IC_SEND, new Runnable() {
+        sendRef[0] = Ui.primaryButton(this, "发送给网关", Ui.IC_SEND, new Runnable() {
             @Override public void run() {
                 String text = body.getText().toString().trim();
-                String address = base.getText().toString().trim();
-                String id = model.getText().toString().trim();
-                String secret = key.getText().toString().trim();
+                String address = SettingsStore.base(Reader.this);
+                String id = SettingsStore.model(Reader.this);
+                String secret = SettingsStore.effectiveKey(Reader.this);
+                boolean httpOk = SettingsStore.httpConfirmed(Reader.this);
 
-                if (text.isEmpty() || text.length() > 12000 || id.isEmpty()) {
-                    cfgFields.setVisibility(View.VISIBLE);
-                    cfgChev.setImageDrawable(new Ui.IconDrawable(Ui.IC_CHEV_UP, Ui.INK_MUTED, Ui.dpF(Reader.this, 1.9f)));
+                if (text.isEmpty() || text.length() > 12000) {
                     resultCard.setVisibility(View.VISIBLE);
                     resultCard.setBackground(Ui.roundRect(Ui.WARNING_BG, Ui.dpF(Reader.this, 14), Ui.WARNING_BORDER, Ui.dpF(Reader.this, 1)));
                     spinner.setVisibility(View.GONE);
                     copyBtn.setVisibility(View.GONE);
-                    resTitle.setText("需要补充信息");
+                    resTitle.setText("需要补充内容");
                     resTitle.setTextColor(Ui.WARNING);
-                    result.setText("请输入 1–12000 字和模型 ID");
+                    result.setText("请在原文编辑框输入 1–12000 字");
+                    return;
+                }
+                if (id.isEmpty() || address.isEmpty()) {
+                    resultCard.setVisibility(View.VISIBLE);
+                    resultCard.setBackground(Ui.roundRect(Ui.WARNING_BG, Ui.dpF(Reader.this, 14), Ui.WARNING_BORDER, Ui.dpF(Reader.this, 1)));
+                    spinner.setVisibility(View.GONE);
+                    copyBtn.setVisibility(View.GONE);
+                    resTitle.setText("尚未配置网关");
+                    resTitle.setTextColor(Ui.WARNING);
+                    result.setText("请先点击上方「设置」填写网关地址、模型 ID 与可选密钥");
                     return;
                 }
                 final URL url;
                 try {
                     url = Core.url(address, secret);
-                    if ("http".equals(url.getProtocol()) && !agree.isChecked()) {
+                    if ("http".equals(url.getProtocol()) && !httpOk) {
                         throw new IllegalArgumentException();
                     }
                 } catch (Exception e) {
-                    cfgFields.setVisibility(View.VISIBLE);
-                    cfgChev.setImageDrawable(new Ui.IconDrawable(Ui.IC_CHEV_UP, Ui.INK_MUTED, Ui.dpF(Reader.this, 1.9f)));
                     resultCard.setVisibility(View.VISIBLE);
                     resultCard.setBackground(Ui.roundRect(Ui.WARNING_BG, Ui.dpF(Reader.this, 14), Ui.WARNING_BORDER, Ui.dpF(Reader.this, 1)));
                     spinner.setVisibility(View.GONE);
                     copyBtn.setVisibility(View.GONE);
                     resTitle.setText("网关校验未通过");
                     resTitle.setTextColor(Ui.WARNING);
-                    result.setText("地址无效（HTTP 仅限私有局域网 IP，且需勾选明文确认）");
+                    result.setText("请到「设置」确认私有局域网 HTTP 开关或检查地址格式");
                     return;
                 }
-
-                p.edit().putString("base", address).putString("model", id).apply();
-                cfgBadgeSlot.removeAllViews();
-                cfgBadgeSlot.addView(Ui.pill(Reader.this, "已配置", Ui.SUCCESS_BG, Ui.SUCCESS, Ui.SUCCESS_BORDER, false, 0));
 
                 Ui.setEnabledVisual(sendRef[0], false);
                 resultCard.setVisibility(View.VISIBLE);
@@ -1350,7 +1386,7 @@ public class Reader extends AccessibilityService {
                 copyBtn.setVisibility(View.GONE);
                 resTitle.setText("请求中…");
                 resTitle.setTextColor(Ui.PRIMARY);
-                result.setText("正在连接 ZeroGate，请稍候…");
+                result.setText("正在连接网关，请稍候…");
 
                 final String reqSecret = secret;
                 final String reqModel = id;

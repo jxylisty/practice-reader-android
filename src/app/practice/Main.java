@@ -17,6 +17,8 @@ public class Main extends Activity {
     private boolean currentShuffle;
     private LinearLayout statusPillSlot;
     private LinearLayout heroCardSlot;
+    private TextView apiEntrySub;
+    private TextView overlayEntrySub;
 
     @Override
     public void onCreate(Bundle b) {
@@ -87,6 +89,40 @@ public class Main extends Activity {
         heroCardSlot = Ui.col(this);
         content.addView(heroCardSlot, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
 
+        // Section: Dedicated Settings
+        TextView secCfg = Ui.text(this, "设置与配置", 12.5f, Ui.INK_MUTED, true);
+        content.addView(secCfg, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
+
+        LinearLayout apiCard = entryCard(
+                Ui.IC_KEY, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
+                "API 与模型设置",
+                "配置网关地址、模型 ID 与密钥，支持连接测试",
+                new Runnable() {
+                    @Override public void run() {
+                        Intent i = new Intent(Main.this, SettingsActivity.class);
+                        i.putExtra(SettingsActivity.EXTRA_TAB, SettingsActivity.TAB_API);
+                        startActivity(i);
+                    }
+                }
+        );
+        apiEntrySub = extractEntrySubtitle(apiCard);
+        content.addView(apiCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
+
+        LinearLayout ovCard = entryCard(
+                Ui.IC_SETTINGS, Ui.INK, Ui.SURFACE_MUTED, Ui.BORDER_STRONG,
+                "悬浮窗设置",
+                "调整悬浮球大小、停靠边、透明度与交互提示",
+                new Runnable() {
+                    @Override public void run() {
+                        Intent i = new Intent(Main.this, SettingsActivity.class);
+                        i.putExtra(SettingsActivity.EXTRA_TAB, SettingsActivity.TAB_OVERLAY);
+                        startActivity(i);
+                    }
+                }
+        );
+        overlayEntrySub = extractEntrySubtitle(ovCard);
+        content.addView(ovCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
+
         // Section: Practice Sandbox
         TextView sec1 = Ui.text(this, "验证与练习", 12.5f, Ui.INK_MUTED, true);
         content.addView(sec1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
@@ -139,7 +175,7 @@ public class Main extends Activity {
 
         LinearLayout chipRow2 = Ui.row(this);
         chipRow2.addView(Ui.pill(this, "不自动选择/签到/提交", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow2.addView(Ui.pill(this, "密钥不落盘", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
+        chipRow2.addView(Ui.pill(this, "密钥可选保存", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         guardCard.addView(chipRow2);
         content.addView(guardCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
 
@@ -198,6 +234,24 @@ public class Main extends Activity {
         }
         hero.addView(cta, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 0));
         heroCardSlot.addView(hero);
+
+        if (apiEntrySub != null) {
+            if (SettingsStore.isApiConfigured(this)) {
+                apiEntrySub.setText(SettingsStore.model(this) + (SettingsStore.hasKey(this) ? " · 已填密钥" : " · 无密钥"));
+            } else {
+                apiEntrySub.setText("配置网关地址、模型 ID 与密钥，支持连接测试");
+            }
+        }
+        if (overlayEntrySub != null) {
+            String side = SettingsStore.dockRight(this) ? "右侧" : "左侧";
+            String dim = SettingsStore.idleDim(this) ? ("闲置 " + SettingsStore.dimAlphaPercent(this) + "%") : "常亮";
+            overlayEntrySub.setText(side + "停靠 · " + SettingsStore.bubbleDp(this) + "dp · " + dim);
+        }
+    }
+
+    private TextView extractEntrySubtitle(LinearLayout card) {
+        LinearLayout texts = (LinearLayout) card.getChildAt(1);
+        return (TextView) texts.getChildAt(1);
     }
 
     private LinearLayout entryCard(int icon, int iconColor, int iconBg, int iconBorder, String title, String subtitle, final Runnable onClick) {
