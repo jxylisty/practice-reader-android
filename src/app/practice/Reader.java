@@ -12,6 +12,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import org.json.*;
 public class Reader extends AccessibilityService {
+ static Reader instance;
  final Handler ui=new Handler(Looper.getMainLooper()); WindowManager wm; View chip,panel;
  String pkg;int win,pages,generation,retry;long until,revision,armedAt;boolean active,multi;
  List<String> lines=new ArrayList<>(); List<Align.Question> questions=new ArrayList<>();
@@ -21,10 +22,10 @@ public class Reader extends AccessibilityService {
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
- @Override protected void onServiceConnected(){wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
+ @Override protected void onServiceConnected(){instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);LinearLayout box=column();box.addView(button("读屏",()->begin(false)));box.addView(button("读多页",()->begin(true)));box.addView(button("样例核对",this::relocate));box.addView(button("粘贴文字",()->{if(active)stop("采集取消");preview("",Collections.emptyList(),false,"手动粘贴，不读取剪贴板");}));box.addView(button("关闭",()->disableSelf()));chip=box;wm.addView(chip,lp(-2,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE));}
  @Override public void onAccessibilityEvent(AccessibilityEvent e){revision++;if(active&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&e.getPackageName()!=null&&!pkg.contentEquals(e.getPackageName())&&!getPackageName().contentEquals(e.getPackageName()))stop("页面已切换，采集取消");}
  @Override public void onInterrupt(){if(active)stop("采集中断");}
- @Override public void onDestroy(){ui.removeCallbacksAndMessages(null);active=false;armed=null;if(wm!=null){close();if(chip!=null)wm.removeView(chip);}super.onDestroy();}
+ @Override public void onDestroy(){if(instance==this)instance=null;ui.removeCallbacksAndMessages(null);active=false;armed=null;if(wm!=null){close();if(chip!=null)wm.removeView(chip);}super.onDestroy();}
  void close(){if(panel!=null){wm.removeView(panel);panel=null;}generation++;}
  void stop(String s){active=false;lines.clear();questions.clear();msg(s);}
  String chosen=""; Rect frame=new Rect();
@@ -79,6 +80,42 @@ public class Reader extends AccessibilityService {
   Scan s=new Scan();walk(root,s,"",0);if(s.blocked){msg("页面不可读取");return;}
   Align.Option found=Align.locate(armed,option,Align.group(s.nodes),expected,revision);
   msg(found==null?"没找到唯一的同题同选项，未定位":"仅样例核对：当前 "+found.label+"："+found.text);
+ }
+ static String plain(CharSequence s){return s==null?"":Align.norm(s.toString());}
+ static boolean target(AccessibilityNodeInfo n){String k=Align.norm(Fixture.LABEL);
+   return "android.widget.RadioButton".contentEquals(n.getClassName()==null?"":n.getClassName())&&(k.equals(plain(n.getText()))||k.equals(plain(n.getContentDescription())));
+ }
+ static void findFixture(AccessibilityNodeInfo n,List<AccessibilityNodeInfo> hits,int[] limit,int depth){
+   if(n==null||depth>35||limit[0]--<=0||!n.isVisibleToUser()||n.isPassword()||n.isEditable())return;
+   if(Build.VERSION.SDK_INT>=34&&n.isAccessibilityDataSensitive())return;
+   if(target(n))hits.add(n); if(hits.size()>1)return;
+   for(int i=0;i<n.getChildCount()&&limit[0]>0&&hits.size()<2;i++)findFixture(n.getChild(i),hits,limit,depth+1);
+ }
+ boolean inside(AccessibilityNodeInfo n){Rect b=new Rect();n.getBoundsInScreen(b);return n.isVisibleToUser()&&!b.isEmpty()&&Rect.intersects(frame,b);}
+ void confirmFixture(Fixture f){
+   if(!f.live()||active||panel!=null){f.report("当前样例未就绪，未操作");return;}
+   AccessibilityNodeInfo initial=appRoot();
+   if(initial==null||!"app.practice".contentEquals(initial.getPackageName()==null?"":initial.getPackageName())){f.report("找不到当前样例窗口，未操作");return;}
+   final int id=initial.getWindowId();
+   ui.postDelayed(()->{
+     AccessibilityNodeInfo r=appRoot();if(r==null||r.getPackageName()==null||!"app.practice".contentEquals(r.getPackageName())||r.getWindowId()!=id||!f.live()||active||panel!=null){f.report("窗口或模式变化，未操作");return;}
+     List<AccessibilityNodeInfo> hits=new ArrayList<>();int[] budget={900};findFixture(r,hits,budget,0);
+     if(hits.size()!=1||budget[0]<=0){f.report("系统未暴露唯一的样例单选节点，未操作");return;}
+     AccessibilityNodeInfo n=hits.get(0);boolean clickable=false;
+     for(AccessibilityNodeInfo.AccessibilityAction a:n.getActionList())if(a.getId()==AccessibilityNodeInfo.ACTION_CLICK)clickable=true;
+     if(n.isChecked()&&n.isCheckable()&&inside(n)){f.report("本地样例 A 已选中，无需再次点击");return;}
+     String nodePkg=n.getPackageName()==null?"":n.getPackageName().toString();
+     if(!ClickGuard.allow(nodePkg,n.getWindowId(),id,f.live(),hits.size(),n.isEnabled(),inside(n),n.isCheckable(),clickable,n.isChecked())){f.report("样例不满足无障碍点击条件，未操作");return;}
+     if(!n.performAction(AccessibilityNodeInfo.ACTION_CLICK)){f.report("安卓未接受样例点击");return;}
+     ui.postDelayed(()->verifyFixture(f,id,0),250);
+   },220);
+ }
+ void verifyFixture(Fixture f,int id,int attempt){
+   AccessibilityNodeInfo r=appRoot();if(!f.live()||r==null||r.getWindowId()!=id||r.getPackageName()==null||!"app.practice".contentEquals(r.getPackageName())){f.report("窗口已变，无法复查选中状态");return;}
+   List<AccessibilityNodeInfo> hits=new ArrayList<>();findFixture(r,hits,new int[]{900},0);
+   if(hits.size()==1&&inside(hits.get(0))&&hits.get(0).isCheckable()&&hits.get(0).isChecked()){f.report("已核实：无障碍点击选中本地样例 A（未提交）");return;}
+   if(attempt==0){ui.postDelayed(()->verifyFixture(f,id,1),350);return;}
+   f.report("发出了点击，但没有核实选中状态；不会重试点击");
  }
  EditText f(LinearLayout l,String hint,String val,int min){EditText e=new EditText(this);e.setHint(hint);e.setText(val);e.setMinLines(min);l.addView(e);return e;}
  void label(LinearLayout l,String s){TextView t=new TextView(this);t.setText(s);l.addView(t);}

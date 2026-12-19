@@ -15,6 +15,8 @@ javac -encoding UTF-8 -d build/test tests/AlignmentTest.java src/app/practice/Al
 java -cp build/test app.practice.AlignmentTest
 javac -encoding UTF-8 -d build/test tests/WindowTest.java src/app/practice/WindowPolicy.java
 java -cp build/test app.practice.WindowTest
+javac -encoding UTF-8 -d build/test tests/ClickGuardTest.java src/app/practice/ClickGuard.java
+java -cp build/test app.practice.ClickGuardTest
 "$T/aapt2" compile --dir res -o build/res.zip
 "$T/aapt2" link -I "$P" --manifest AndroidManifest.xml -o build/raw.apk build/res.zip
 "$T/d8" --min-api 26 --lib "$P" --output build/dex build/classes/app/practice/*.class
@@ -23,5 +25,5 @@ zip -jq build/raw.apk build/dex/classes.dex
 if [[ ! -f build/debug.p12 ]]; then
  keytool -genkeypair -keyalg RSA -keysize 2048 -keystore build/debug.p12 -storepass android -alias practice-debug -dname 'CN=Practice Prototype Debug' -validity 3650
 fi
-"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.3.apk build/aligned.apk
-"$T/apksigner" verify --verbose build/PracticeReader-0.3.apk
+"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.3.1.apk build/aligned.apk
+"$T/apksigner" verify --verbose build/PracticeReader-0.3.1.apk
