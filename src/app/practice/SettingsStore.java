@@ -153,7 +153,22 @@ final class SettingsStore {
         return overlay(c).getBoolean("toast_pill", true);
     }
 
+    static int scrollStepPercent(Context c) {
+        int v = overlay(c).getInt("scroll_step_pct", 34);
+        return (v == 46) ? 46 : 34;
+    }
+
+    static int maxShots(Context c) {
+        int v = overlay(c).getInt("max_shots", 10);
+        if (v == 6 || v == 14) return v;
+        return 10;
+    }
+
     static void saveOverlayPrefs(Context c, boolean right, int bubbleDp, boolean idleDim, int dimPercent, boolean longPress, boolean toastPill) {
+        saveOverlayPrefs(c, right, bubbleDp, idleDim, dimPercent, longPress, toastPill, scrollStepPercent(c), maxShots(c));
+    }
+
+    static void saveOverlayPrefs(Context c, boolean right, int bubbleDp, boolean idleDim, int dimPercent, boolean longPress, boolean toastPill, int stepPct, int maxShots) {
         overlay(c).edit()
                 .putBoolean("right", right)
                 .putInt("bubble_dp", Math.max(42, Math.min(54, bubbleDp)))
@@ -161,6 +176,8 @@ final class SettingsStore {
                 .putInt("dim_alpha", Math.max(40, Math.min(90, dimPercent)))
                 .putBoolean("long_press_scan", longPress)
                 .putBoolean("toast_pill", toastPill)
+                .putInt("scroll_step_pct", stepPct == 46 ? 46 : 34)
+                .putInt("max_shots", (maxShots == 6 || maxShots == 14) ? maxShots : 10)
                 .apply();
     }
 }

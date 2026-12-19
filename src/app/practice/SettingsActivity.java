@@ -57,6 +57,10 @@ public class SettingsActivity extends Activity {
     private int ovDimPercent;
     private boolean ovLongPress;
     private boolean ovToastPill;
+    private int ovStepPct;
+    private int ovMaxShots;
+    private LinearLayout stepSafeBtn, stepBalBtn;
+    private LinearLayout max6Btn, max10Btn, max14Btn;
     private FrameLayout previewBubbleBox;
     private View previewBubbleBody;
     private TextView previewCaption;
@@ -85,6 +89,8 @@ public class SettingsActivity extends Activity {
         ovDimPercent = SettingsStore.dimAlphaPercent(this);
         ovLongPress = SettingsStore.longPressScan(this);
         ovToastPill = SettingsStore.toastPillEnabled(this);
+        ovStepPct = SettingsStore.scrollStepPercent(this);
+        ovMaxShots = SettingsStore.maxShots(this);
     }
 
     private void buildUi() {
@@ -629,7 +635,38 @@ public class SettingsActivity extends Activity {
         toastSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean checked) { ovToastPill = checked; }
         });
-        interCard.addView(switchRow("悬浮胶囊提示", "用深色圆角胶囊替代系统默认灰底 Toast", toastSwitch));
+        interCard.addView(switchRow("悬浮胶囊提示", "用深色圆角胶囊替代系统默认灰底 Toast", toastSwitch),
+                Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
+
+        interCard.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
+
+        interCard.addView(Ui.text(this, "多页截屏翻页步长（含终点停顿消惯性）", 12f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
+        LinearLayout stepRow = Ui.row(this);
+        stepSafeBtn = choiceChip("稳妥防漏 34%", new Runnable() {
+            @Override public void run() { ovStepPct = 34; refreshOverlayPreview(); }
+        });
+        stepBalBtn = choiceChip("均衡 46%", new Runnable() {
+            @Override public void run() { ovStepPct = 46; refreshOverlayPreview(); }
+        });
+        stepRow.addView(stepSafeBtn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 4, 0));
+        stepRow.addView(stepBalBtn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 4, 0, 0, 0));
+        interCard.addView(stepRow, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
+
+        interCard.addView(Ui.text(this, "多页截屏上限", 12f, Ui.INK_MUTED, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
+        LinearLayout maxRow = Ui.row(this);
+        max6Btn = choiceChip("6 页", new Runnable() {
+            @Override public void run() { ovMaxShots = 6; refreshOverlayPreview(); }
+        });
+        max10Btn = choiceChip("10 页", new Runnable() {
+            @Override public void run() { ovMaxShots = 10; refreshOverlayPreview(); }
+        });
+        max14Btn = choiceChip("14 页", new Runnable() {
+            @Override public void run() { ovMaxShots = 14; refreshOverlayPreview(); }
+        });
+        maxRow.addView(max6Btn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 3, 0));
+        maxRow.addView(max10Btn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 3, 0));
+        maxRow.addView(max14Btn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 0, 0));
+        interCard.addView(maxRow);
         pane.addView(interCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
 
         // Save + Reset Row
@@ -647,7 +684,7 @@ public class SettingsActivity extends Activity {
 
         ovBtns.addView(Ui.primaryButton(this, "应用悬浮窗设置", Ui.IC_CHECK, new Runnable() {
             @Override public void run() {
-                SettingsStore.saveOverlayPrefs(SettingsActivity.this, ovRight, ovBubbleDp, ovIdleDim, ovDimPercent, ovLongPress, ovToastPill);
+                SettingsStore.saveOverlayPrefs(SettingsActivity.this, ovRight, ovBubbleDp, ovIdleDim, ovDimPercent, ovLongPress, ovToastPill, ovStepPct, ovMaxShots);
                 boolean live = Reader.instance != null;
                 if (live) Reader.instance.applyOverlaySettings(false);
                 ovFeedback.setVisibility(View.VISIBLE);
@@ -696,6 +733,13 @@ public class SettingsActivity extends Activity {
         styleChip(sizeSmallBtn, ovBubbleDp == 42);
         styleChip(sizeStdBtn, ovBubbleDp == 48);
         styleChip(sizeLargeBtn, ovBubbleDp == 54);
+        if (stepSafeBtn != null) {
+            styleChip(stepSafeBtn, ovStepPct == 34);
+            styleChip(stepBalBtn, ovStepPct == 46);
+            styleChip(max6Btn, ovMaxShots == 6);
+            styleChip(max10Btn, ovMaxShots == 10);
+            styleChip(max14Btn, ovMaxShots == 14);
+        }
         dimValuePill.setText(ovIdleDim ? (ovDimPercent + "%") : "常亮 100%");
         previewCaption.setText((ovRight ? "右侧" : "左侧") + " · " + ovBubbleDp + "dp");
 

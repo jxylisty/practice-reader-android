@@ -564,7 +564,7 @@ public class Reader extends AccessibilityService {
         shotRow.addView(dockGridTile(Ui.IC_CAMERA, 0xFFA78BFA, "截屏识题", "单页发模型", new Runnable() {
             @Override public void run() { beginShot(false); }
         }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 3, 0));
-        shotRow.addView(dockGridTile(Ui.IC_IMAGES, 0xFF2DD4BF, "多页截屏", "连截 ≤6 页", new Runnable() {
+        shotRow.addView(dockGridTile(Ui.IC_IMAGES, 0xFF2DD4BF, "多页截屏", "连截 ≤" + SettingsStore.maxShots(this) + " 页", new Runnable() {
             @Override public void run() { beginShot(true); }
         }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 0, 0));
         card.addView(shotRow, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
@@ -756,7 +756,7 @@ public class Reader extends AccessibilityService {
     private void updateScanningText() {
         if (scanningLabel != null) {
             if (shotActive) {
-                scanningLabel.setText(shotMulti ? ("上滑翻页 · 已截 " + shots.size() + "/" + MAX_SHOTS + " 页") : "正在截取当前页…");
+                scanningLabel.setText(shotMulti ? ("稳妥翻页 · 已截 " + shots.size() + "/" + SettingsStore.maxShots(this) + " 页") : "正在截取当前页…");
             } else {
                 int p = Math.max(1, pages);
                 scanningLabel.setText(multi ? ("采集中 · 第 " + p + "/8 页") : "正在读取当前页…");
@@ -984,8 +984,9 @@ public class Reader extends AccessibilityService {
                             finishShots("已截取当前页，预览确认后发送");
                             return;
                         }
-                        if (shots.size() >= MAX_SHOTS) {
-                            finishShots("已达 " + MAX_SHOTS + " 页上限，预览确认后发送");
+                        int maxCap = SettingsStore.maxShots(Reader.this);
+                        if (shots.size() >= maxCap) {
+                            finishShots("已达 " + maxCap + " 页上限，预览确认后发送");
                             return;
                         }
                         dockMode = MODE_SCANNING;
@@ -1016,22 +1017,49 @@ public class Reader extends AccessibilityService {
     private void dispatchScrollUp(final int token) {
         if (token != shotGen || !shotActive || destroyed) return;
         DisplayMetrics dm = metrics();
-        float x = dm.widthPixels * 0.50f;
-        float y1 = dm.heightPixels * 0.74f;
-        float y2 = dm.heightPixels * 0.28f;
-        Path p = new Path();
-        p.moveTo(x, y1);
-        p.lineTo(x, y2);
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 320);
-        GestureDescription g = new GestureDescription.Builder().addStroke(stroke).build();
-        boolean accepted = dispatchGesture(g, new GestureResultCallback() {
+        final float x = dm.widthPixels * 0.50f;
+        final float y1 = dm.heightPixels * 0.72f;
+        final float stepFrac = SettingsStore.scrollStepPercent(this) / 100f;
+        final float y2 = Math.max(dm.heightPixels * 0.22f, y1 - dm.heightPixels * stepFrac);
+        Path movePath = new Path();
+        movePath.moveTo(x, y1);
+        movePath.lineTo(x, y2);
+        // Phase 1: gentle controlled swipe (650ms) with willContinue=true
+        final GestureDescription.StrokeDescription moveStroke =
+                new GestureDescription.StrokeDescription(movePath, 0, 650, true);
+        GestureDescription g1 = new GestureDescription.Builder().addStroke(moveStroke).build();
+        boolean accepted = dispatchGesture(g1, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription gd) {
                 if (token != shotGen || !shotActive || destroyed) return;
-                ui.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        captureShotStep(token);
+                // Phase 2: hold finger briefly (150ms) to zero out VelocityTracker & prevent fling!
+                Path holdPath = new Path();
+                holdPath.moveTo(x, y2);
+                holdPath.lineTo(x, y2 - 1f);
+                GestureDescription.StrokeDescription holdStroke =
+                        moveStroke.continueStroke(holdPath, 0, 150, false);
+                GestureDescription g2 = new GestureDescription.Builder().addStroke(holdStroke).build();
+                boolean holdOk = dispatchGesture(g2, new GestureResultCallback() {
+                    @Override public void onCompleted(GestureDescription gd2) {
+                        if (token != shotGen || !shotActive || destroyed) return;
+                        ui.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                captureShotStep(token);
+                            }
+                        }, 550);
                     }
-                }, 760);
+
+                    @Override public void onCancelled(GestureDescription gd2) {
+                        if (token != shotGen || !shotActive || destroyed) return;
+                        finishShots("翻页手势已取消，保留 " + shots.size() + " 页");
+                    }
+                }, ui);
+                if (!holdOk) {
+                    ui.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            captureShotStep(token);
+                        }
+                    }, 550);
+                }
             }
 
             @Override public void onCancelled(GestureDescription gd) {

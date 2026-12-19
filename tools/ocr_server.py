@@ -73,8 +73,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             images = payload.get("images") or []
-            if not isinstance(images, list) or not images or len(images) > 8:
-                self._send_json(400, {"error": "images must be a list of 1..8 base64 JPEGs"})
+            if not isinstance(images, list) or not images or len(images) > 16:
+                self._send_json(400, {"error": "images must be a list of 1..16 base64 JPEGs"})
                 return
             t0 = time.time()
             pages = []
