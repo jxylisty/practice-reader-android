@@ -35,3 +35,10 @@
 - **单屏滚动文案**：「滚动连拍」第一页就滚不动时提示「当前页只有一屏或已在页底」，多页后到页底仍为「画面未变化，已到页底」。
 - **多图去重/合并**：`Answers.merge` 按题号（`3`/`第3题`/`03`/`3.`）合并重复题——保留首次、空字段由重复项补齐，不同答案记为冲突（`1: B / C`）并保留首次；渲染追加「合并重复题 N 条，补齐 M 条，无冲突」或冲突提示。
 - 产物：`build/PracticeReader-0.7-fold-dedupe-arm64.apk`（versionCode 8，arm64-v8a）。验收见 `docs/test/ux-acceptance-0.7.md`，实现见 `docs/VISION-OCR.md`。
+
+## 0.8 多页并发与截屏链路优化
+
+- **多页并发请求**：多页时每页一个线程各发一次单页单图请求（不再把所有图塞进一个请求），全部返回后 `Answers.renderPages` 合并——按题号去重/补齐/冲突提示，单页失败显示「第 N 页请求失败：…」不影响其他页；结果头显示「（N 页并发，X ms）」。基准：3 图单请求 14.4 s → 3 路并发 3.7 s。
+- **原始返回**：「查看原始返回」显示 `[页 1] … [页 2] …` 分段 JSON。
+- **截屏链路**：位图复制/缩放/JPEG/签名移到 `HandlerThread("shot-io")`；滚动用 `GestureResultCallback` 替代固定 800 ms 等待（回调后 450 ms 截下一页）。
+- 产物：`build/PracticeReader-0.8-parallel-arm64.apk`（versionCode 9，arm64-v8a）。验收见 `docs/test/ux-acceptance-0.8.md`。

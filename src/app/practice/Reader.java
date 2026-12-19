@@ -153,8 +153,7 @@ public class Reader extends AccessibilityService {
      if(!shotMulti){finishShots();return;}
      if(Pages.reachedLimit(shots.size(),Vision.MAX_PAGES)){shotWhy="已达 "+Vision.MAX_PAGES+" 页上限";finishShots();return;}
      int[] pts=ShotPolicy.swipe(shotFrame.left,shotFrame.top,shotFrame.right,shotFrame.bottom);
-     if(!Shot.swipeUp(Reader.this,pts)){shotWhy="无法滚动（dispatchGesture 被拒绝）";finishShots();return;}
-     ui.postDelayed(()->{if(token==generation)nextShot();},800);
+     if(!Shot.swipeUp(Reader.this,pts,()->ui.postDelayed(()->{if(token==generation)nextShot();},450))){shotWhy="无法滚动（dispatchGesture 被拒绝）";finishShots();return;}
     });
    }
    public void fail(String message){
@@ -207,13 +206,53 @@ public class Reader extends AccessibilityService {
    String address=base.getText().toString().trim(),id=model.getText().toString().trim(),secret=key.getText().toString().trim(),ask=prompt.getText().toString().trim();
    if(id.isEmpty()||ask.isEmpty()){result.setText("请填写模型 ID 和提示词");return;}
    final URL url;try{url=Core.url(address,secret);if("http".equals(url.getProtocol())&&!agree.isChecked())throw new IllegalArgumentException();}catch(Exception e){result.setText("地址无效，或 HTTP 未确认同意");return;}
-   p.edit().putString("base",address).putString("model",id).apply();send[0].setEnabled(false);result.setText("请求中…");
-   new Thread(()->{String ans;try{ans=requestVision(url,secret,id,ask,frameBytes(frames));}catch(IllegalArgumentException e){ans="图片数量或大小超过上限（最多 "+Vision.MAX_IMAGES+" 张，单张 ≤ "+Vision.MAX_JPEG_BYTES+" 字节）";}catch(IOException e){ans=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}catch(Exception e){ans="网关返回格式异常";}final String a=ans;ui.post(()->{if(token==generation){send[0].setEnabled(true);lastRaw=a;rawShown=false;result.setText(Answers.render(a));}});}).start();
-  });l.addView(send[0]);l.addView(result);l.addView(button("查看原始返回",()->{if(!lastRaw.isEmpty()){rawShown=!rawShown;result.setText(rawShown?lastRaw:Answers.render(lastRaw));}}));ScrollView sc=new ScrollView(this);sc.addView(l);panel=sc;
+   p.edit().putString("base",address).putString("model",id).apply();send[0].setEnabled(false);
+   final boolean many=frames.size()>1;final long t0=SystemClock.uptimeMillis();
+   result.setText(many?"请求中…（"+frames.size()+" 页并发）":"请求中…");
+   final UI uiRef=new UI(result,send[0],token,many,t0);
+   if(many){
+    final int n=frames.size();final Answers.PageResult[] out=new Answers.PageResult[n];final int[] left={n};
+    for(int i=0;i<n;i++){
+     final int idx=i;final byte[] jpeg=frames.get(i).jpeg;
+     new Thread(()->{
+      String content=null,error=null;
+      try{content=requestVision(url,secret,id,ask,Collections.singletonList(jpeg));}
+      catch(IllegalArgumentException e){error="图片数量或大小超过上限（最多 "+Vision.MAX_IMAGES+" 张，单张 ≤ "+Vision.MAX_JPEG_BYTES+" 字节）";}
+      catch(IOException e){error=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}
+      catch(Exception e){error="网关返回格式异常";}
+      final Answers.PageResult pr=error!=null?Answers.PageResult.fail(error):Answers.PageResult.ok(content);
+      synchronized(left){out[idx]=pr;left[0]--;if(left[0]>0)return;}
+      ui.post(()->finalizePages(uiRef,out));
+     }).start();
+    }
+   }else{
+    new Thread(()->{
+     String content=null,error=null;
+     try{content=requestVision(url,secret,id,ask,frameBytes(frames));}
+     catch(IllegalArgumentException e){error="图片数量或大小超过上限（最多 "+Vision.MAX_IMAGES+" 张，单张 ≤ "+Vision.MAX_JPEG_BYTES+" 字节）";}
+     catch(IOException e){error=e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"网络连接失败，请确认手机能访问网关";}
+     catch(Exception e){error="网关返回格式异常";}
+     final Answers.PageResult pr=error!=null?Answers.PageResult.fail(error):Answers.PageResult.ok(content);
+     ui.post(()->finalizePages(uiRef,new Answers.PageResult[]{pr}));
+    }).start();
+   }
+  });l.addView(send[0]);l.addView(result);l.addView(button("查看原始返回",()->{if(!lastRaw.isEmpty()){rawShown=!rawShown;result.setText(rawShown?lastRaw:lastShown);}}));ScrollView sc=new ScrollView(this);sc.addView(l);panel=sc;
   int w=Math.min(dp(430),getResources().getDisplayMetrics().widthPixels-dp(24)),h=Math.min(dp(630),getResources().getDisplayMetrics().heightPixels-dp(140));
   WindowManager.LayoutParams p2=lp(w,Math.max(dp(180),h),0);p2.y=dp(38);p2.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;wm.addView(sc,p2);
  }
  static List<byte[]> frameBytes(List<Shot.Frame> frames){List<byte[]> out=new ArrayList<>();for(Shot.Frame f:frames)out.add(f.jpeg);return out;}
+ static final class UI{final TextView result;final Button send;final int token;final boolean many;final long t0;UI(TextView r,Button s,int t,boolean m,long st){result=r;send=s;token=t;many=m;t0=st;}}
+ void finalizePages(UI u,Answers.PageResult[] pages){
+  if(u.token!=generation)return;
+  u.send.setEnabled(true);
+  List<Answers.PageResult> list=new ArrayList<>();for(Answers.PageResult p:pages)list.add(p);
+  String rendered=Answers.renderPages(list);
+  long ms=SystemClock.uptimeMillis()-u.t0;
+  String head=u.many?"（"+pages.length+" 页并发，"+ms+" ms）\n":"（"+ms+" ms）\n";
+  lastRaw=Answers.rawPages(list);lastShown=head+rendered;rawShown=false;
+  u.result.setText(lastShown);
+ }
+ String lastShown="";
  static String requestVision(URL u,String secret,String model,String prompt,List<byte[]> jpegs)throws Exception{
   HttpURLConnection c=(HttpURLConnection)u.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(90000);c.setRequestMethod("POST");c.setDoOutput(true);
    c.setRequestProperty("Content-Type","application/json; charset=utf-8");if(!secret.isEmpty())c.setRequestProperty("Authorization","Bearer "+secret);

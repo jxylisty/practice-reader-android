@@ -42,7 +42,28 @@
 - `run-as` 读 shared_prefs 在非 debuggable 包上不可用（`package not debuggable`）；密钥不落盘由代码（仅 `putString("base")/putString("model")`）与 0.5 验收保证。
 - 合规/风控：产品定位「练习/自测」，不自动点击/提交；不得用于真实考试。
 
-## 遗留（未做 / 下阶段）
+## 阶段四：多页耗时优化（0.8-parallel，本阶段完成）
+
+| 交付物 | 状态 | 说明 |
+|---|---|---|
+| D1 截屏链路优化 | DONE | `Shot` 增加 `HandlerThread("shot-io")`，位图复制/缩放/JPEG/签名移出主线程；`Shot.swipeUp(svc,pts,Runnable)` 用 `GestureResultCallback` 替代固定 800ms 等待（回调后 450ms 截下一页） |
+| D2 多页并发请求 + 客户端合并 | DONE | 多页时每页一个线程各发单页单图请求；`Answers.PageResult` + `Answers.renderPages` 合并（按题号去重/补齐/冲突、`第 N 页请求失败/备注/未返回 JSON`、`rawPages` 分段原始返回）；结果头 `（N 页并发，X ms）` |
+| 基准对比 | DONE | 本机网关直连：3 图单请求 14.4s vs 3 路并发 3.7s；6 图单请求 9.1s vs 6 路并发 7.9s |
+| D3 host 测试 + 构建 + 真机验收 | DONE | 9 测试 180 checks（Answers 69）；`build/PracticeReader-0.8-parallel-arm64.apk` 8,143,976 字节；真机 2 页并发 2797 ms、3 页并发 5578 ms，`docs/test/ux-acceptance-0.8.md` + `shots-0.8/` |
+| D4 文档 + 提交 | DONE | VISION-OCR/00-index/PROGRESS/README 更新；commit+push |
+
+### 遗留（未做 / 下阶段）
+
+- 键盘弹出仍会压缩面板（`SOFT_INPUT_ADJUST_RESIZE`），输入密钥时需按返回键收键盘；密钥框已圆点回显。
+- 并发请求数 = 页数（最多 6）；网关若限流，单页失败以「第 N 页请求失败：HTTP 429」列出（可按需加并发上限）。
+- 多页模式个别页可能只识别出部分题（截断），结果中 `第 N 页备注：…` 供人工核对。
+- 截屏错误码 2/3/6 真机文案按用户决定不专门验证（`ShotPolicyTest` 27 checks 覆盖映射）。
+- 旧文本预览面板 `FLAG_SECURE` 与视觉面板不一致（P3，有意）
+- v0.3 旧签名升级需卸载；APK 仅 arm64-v8a、debug 签名。
+- `run-as` 读 shared_prefs 在非 debuggable 包上不可用（`package not debuggable`）；密钥不落盘由代码（仅 `putString("base")/putString("model")`）与 0.5 验收保证。
+- 合规/风控：产品定位「练习/自测」，不自动点击/提交；不得用于真实考试。
+
+## 遗留（未做 / 下阶段，0.7 及之前）
 
 - 观测项（P2）：不可滚动页点「滚动连拍」文案为「画面未变化，已到页底」（未区分首屏不可滚动）；视觉面板较长需下滑才能到密钥/同意/发送，键盘弹出会压缩面板（可折叠提示词/诊断）；多图请求耗时随页数增加（已设 90s 超时）。
 - 未真机触发：`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的文案（映射已有测试）；Android 11–13 整屏回退路径仅代码路径。
@@ -53,6 +74,6 @@
 
 ## 关键文件
 
-- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`、`docs/test/ux-acceptance-0.6.md`、`docs/test/ux-acceptance-0.7.md`
+- `docs/VISION-OCR.md`、`docs/research/01-phone-auto-answer-survey.md`、`docs/test/ux-acceptance-0.5.md`、`docs/test/ux-acceptance-0.6.md`、`docs/test/ux-acceptance-0.7.md`、`docs/test/ux-acceptance-0.8.md`
 - `src/app/practice/{Shot,ShotPolicy,Pages,Vision,Answers,Reader,Core}.java`、`res/xml/reader.xml`
-- `build/PracticeReader-0.7-fold-dedupe-arm64.apk`（8.14 MB，不入库）
+- `build/PracticeReader-0.8-parallel-arm64.apk`（8.14 MB，不入库）

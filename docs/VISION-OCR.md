@@ -1,8 +1,25 @@
-# 题目速读 0.7 (fold + dedupe)
+# 题目速读 0.8 (parallel)
 
-基于 `prototype/local-ocr` 分支的 0.6-pages-json。0.7 完成 0.6 遗留的前两条下一步：视觉面板折叠、多图答案按题号去重/合并；并修正单屏滚动连拍文案。
+基于 `prototype/local-ocr` 分支的 0.7-fold-dedupe。0.8 解决 0.7 遗留的「多图耗时」：多页时改为逐页并发请求 + 客户端合并；同时把截屏链路的重活移出主线程、用手势回调替代固定等待。
 
-## 0.7 新增
+## 0.8 新增
+
+### 1. 多页并发请求 + 客户端合并
+
+- `Reader.visionPreview` 发送逻辑：`frames.size()>1` 时**每页一个线程、各自调用 `requestVision(url, secret, id, ask, singletonList(jpeg))`**（单页单图请求），全部返回后在主线程 `finalizePages` 汇总；单页仍走单请求。
+- 结果区头部显示 `（N 页并发，X ms）`（X 为点击发送到全部返回的墙钟时间）。
+- `Answers.PageResult`（`ok(content)` / `fail(error)`）+ `Answers.renderPages(List<PageResult>)`：
+  - 调 `parse` 后汇总所有页的题目，再走 `Answers.merge` 按题号去重/补齐/报冲突，渲染「答案卡：…」+ 逐题行 + 合并统计；
+  - 单页失败只追加 `第 N 页请求失败：<原因>`，不影响其他页；空内容页计失败；非 JSON 页追加 `第 N 页未返回 JSON：<前 300 字>`；每页 `note` 追加 `第 N 页备注：…`；
+  - 只有 1 页时直接委托 `render`；原始视图 `Answers.rawPages` 输出 `[页 1]\n…\n\n[页 2]\n…` 分段文本供「查看原始返回」核对。
+- 基准（本机 ZeroGate 直连，`gemini-3-flash`）：3 图单请求 14.4 s vs 3 路并发单图 3.7 s；6 图单请求 9.1 s vs 6 路并发 7.9 s。真机 0.8：2 页并发 2797 ms、3 页并发 5578 ms（0.7 的 3 页单请求约 10–15 s）。
+
+### 2. 截屏链路优化
+
+- `Shot` 增加单线程 `HandlerThread("shot-io")`：`takeScreenshot*` 的 `onSuccess` 回调经主线程转发后，把 `HardwareBuffer` 复制、缩放、JPEG 压缩、32×32 签名全部放到 `io()` 线程执行，主线程只做 UI 更新。
+- `Shot.swipeUp(svc, pts, Runnable end)`：用 `dispatchGesture` 的 `GestureResultCallback`（`onCompleted`/`onCancelled`）触发下一页，替代固定 800 ms 等待；回调后仍等 450 ms 再截屏。原 `swipeUp(svc, pts)` 保留。
+
+## 保留的 0.7 能力
 
 ### 1. 视觉面板折叠（首屏直达发送区）
 
@@ -59,22 +76,24 @@
 
 1. `bash fetch-ocr.sh` 下载并校验 `upstream/tess.aar` 与 `upstream/chi_sim.traineddata`。
 2. 设 `ANDROID_HOME` 后运行 `bash build.sh` 或 `bash build-ocr.sh`。
-3. 产物：`build/PracticeReader-0.7-fold-dedupe-arm64.apk`（仅 arm64-v8a，debug 签名，versionCode 8）。
-4. host 测试（9 个）：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest(21) / ShotPolicyTest(27) / PagesTest(24) / AnswersTest(58)。
+3. 产物：`build/PracticeReader-0.8-parallel-arm64.apk`（仅 arm64-v8a，debug 签名，versionCode 9）。
+4. host 测试（9 个）：AlignmentTest / WindowTest / ClickGuardTest / OcrPolicyTest / CoreTest / VisionTest(21) / ShotPolicyTest(27) / PagesTest(24) / AnswersTest(69)。
 
 ## 真机实测（vivo V2309A / Android 16 / 微信小程序「考试系统」）
 
+- 0.8 多页并发：2 页「（2 页并发，2797 ms）」→「答案卡：1-B 3-B」；3 页「（3 页并发，5578 ms）」→「答案卡：4-B 5-D 6-B 7-B」；「查看原始返回」显示 `[页 1] / [页 2] / [页 3]` 分段 JSON；滚动连拍（手势完成回调 + 450 ms）2 页/3 页正常。
 - 0.7 面板折叠：滚动连拍 6 页后面板首屏直接显示 密钥 / 同意 / 发送 / 查看原始返回，提示词与逐页诊断在「展开提示词/网关/诊断」内；6 页请求（JPEG 148/159/160/138/167/182 KB）返回「答案卡：7-B 8-D 9-D 10-C 11-C 12-D 13-D」。
 - 0.6 窗口截屏：`截屏成功：窗口 #253 · 原图 1260x2800 … JPEG 132 KB，质量 85`，内容不含悬浮窗。
 - 0.6 滚动连拍：页面中部触发 → 3 页（JPEG 120/145/171 KB），`连续截屏：已截取 3 页（画面未变化，已到页底）`；页底触发 → 1 页自动停。
 - 0.6 结构化答案：3 页请求返回 JSON，渲染「答案卡：3-B 4-B 5-D 6-B」，逐题含选项全文与依据；「查看原始返回」确认原始 JSON 与卡片一致。
-- 详见 `docs/test/ux-acceptance-0.6.md`、`docs/test/ux-acceptance-0.7.md` 与 `docs/test/shots-0.6/`、`docs/test/shots-0.7/`。
+- 详见 `docs/test/ux-acceptance-0.6.md`、`ux-acceptance-0.7.md`、`ux-acceptance-0.8.md` 与 `docs/test/shots-0.6/`、`shots-0.7/`、`shots-0.8/`。
 
 ## 已知问题 / 待办
 
-- 窗口截屏错误码回退路径、`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的真机文案未逐一触发验证（`ShotPolicyTest` 覆盖映射）；错误码 6 待用户提供可安全打开的测试页面后验证。
+- 窗口截屏错误码回退路径、`FLAG_SECURE` 错误码 6、无权限 2、间隔过短 3 的真机文案未逐一触发验证（`ShotPolicyTest` 覆盖映射）；按用户决定不专门找受保护页面验证（产品边界：不绕过 FLAG_SECURE）。
+- 并发请求数 = 页数（最多 6）；网关若限流，单页失败以「第 N 页请求失败：HTTP 429」列出，其他页照常显示（可按需加并发上限）。
+- 多页模式个别页可能只识别出部分题（截断），结果中会显示 `第 N 页备注：…` 供人工核对。
 - 键盘弹出仍会压缩面板（`SOFT_INPUT_ADJUST_RESIZE`），输入密钥时需按返回键收键盘；密钥框圆点回显。
-- 多图请求耗时随页数增加（6 页约 12 秒；`readTimeout` 90s）。
 - 旧文本预览面板仍带 `FLAG_SECURE`（与视觉面板不一致，有意设置）。
 - v0.3 旧安装签名不同，升级需先卸载；vivo 安装需点「授权本次安装」。
 - 仍为调试签名、仅 arm64-v8a；产品定位「练习/自测」，不得用于真实考试。

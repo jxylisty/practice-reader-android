@@ -7,6 +7,7 @@ import android.graphics.Path;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
@@ -22,6 +23,13 @@ final class Shot {
 
  private static final Handler MAIN = new Handler(Looper.getMainLooper());
  private static final int MAX_SIDE = 3200;
+ private static Handler IO;
+
+ /** Background worker for bitmap copy/scale/JPEG encode/signature, so captures do not block the UI thread. */
+ private static synchronized Handler io(){
+  if(IO==null){HandlerThread t=new HandlerThread("shot-io");t.start();IO=new Handler(t.getLooper());}
+  return IO;
+ }
 
  private Shot(){}
 
@@ -34,8 +42,8 @@ final class Shot {
   if(windowId>=0&&ShotPolicy.supportsWindow(Build.VERSION.SDK_INT)){
    try{
     svc.takeScreenshotOfWindow(windowId, MAIN::post, new AccessibilityService.TakeScreenshotCallback(){
-     @Override public void onSuccess(AccessibilityService.ScreenshotResult result){
-      handle(result,"窗口 #"+windowId+" · ",done);
+     @Override public void onSuccess(final AccessibilityService.ScreenshotResult result){
+      io().post(()->handle(result,"窗口 #"+windowId+" · ",done));
      }
      @Override public void onFailure(int code){
       if(ShotPolicy.fallbackAllowed(code))captureFull(svc,"窗口截屏失败（"+ShotPolicy.failure(code)+"），已回退整屏 · ",done);
@@ -54,7 +62,7 @@ final class Shot {
  private static void captureFull(final AccessibilityService svc, final String prefix, final Done done){
   try{
    svc.takeScreenshot(Display.DEFAULT_DISPLAY, MAIN::post, new AccessibilityService.TakeScreenshotCallback(){
-    @Override public void onSuccess(AccessibilityService.ScreenshotResult result){handle(result,prefix,done);}
+    @Override public void onSuccess(final AccessibilityService.ScreenshotResult result){io().post(()->handle(result,prefix,done));}
     @Override public void onFailure(int code){done.fail(ShotPolicy.failure(code));}
    });
   }catch(Throwable t){
@@ -103,13 +111,22 @@ final class Shot {
 
  /** Vertical swipe-up used only to scroll to the next screen of the page. */
  static boolean swipeUp(AccessibilityService svc, int[] pts){
+  return swipeUp(svc,pts,null);
+ }
+
+ /** Same swipe, invoking {@code end} on the main thread once the gesture completed (or was cancelled). */
+ static boolean swipeUp(AccessibilityService svc, int[] pts, final Runnable end){
   if(pts==null||pts.length!=4)return false;
   try{
    Path path=new Path();
    path.moveTo(pts[0],pts[1]);
    path.lineTo(pts[2],pts[3]);
    GestureDescription g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,320)).build();
-   return svc.dispatchGesture(g,null,MAIN);
+   AccessibilityService.GestureResultCallback cb=end==null?null:new AccessibilityService.GestureResultCallback(){
+    @Override public void onCompleted(GestureDescription gesture){end.run();}
+    @Override public void onCancelled(GestureDescription gesture){end.run();}
+   };
+   return svc.dispatchGesture(g,cb,MAIN);
   }catch(Throwable t){
    return false;
   }

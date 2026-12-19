@@ -233,6 +233,81 @@ final class Answers {
   return b.toString();
  }
 
+ /** One page's outcome for the parallel per-page request mode: content on success, error text on failure. */
+ static final class PageResult {
+  final String content;final String error;
+  PageResult(String content,String error){this.content=content;this.error=error;}
+  static PageResult ok(String content){return new PageResult(content,null);}
+  static PageResult fail(String error){return new PageResult(null,error==null?"请求失败":error);}
+ }
+
+ /** Renders several pages' results (one page per parallel request): merged card + per-question lines + page notes/failures. */
+ static String renderPages(List<PageResult> pages){
+  if(pages==null||pages.isEmpty())return "网关返回了空内容";
+  if(pages.size()==1){PageResult only=pages.get(0);return only==null||only.error!=null?"第 1 页请求失败："+(only==null?"无结果":only.error):render(only.content);}
+  List<Item> all=new ArrayList<>();List<String> notes=new ArrayList<>();List<String> fails=new ArrayList<>();
+  for(int i=0;i<pages.size();i++){
+   PageResult r=pages.get(i);
+   if(r==null||r.error!=null){fails.add("第 "+(i+1)+" 页请求失败："+(r==null?"无结果":r.error));continue;}
+   String raw=r.content==null?"":r.content;
+   Parsed p=parse(raw);
+   if(!p.structured){
+    if(raw.trim().isEmpty())fails.add("第 "+(i+1)+" 页请求失败：网关返回了空内容");
+    else notes.add("第 "+(i+1)+" 页未返回 JSON："+truncate(raw.trim(),300));
+    continue;
+   }
+   all.addAll(p.items);
+   if(!p.note.isEmpty())notes.add("第 "+(i+1)+" 页备注："+p.note);
+  }
+  Merge mg=merge(all);
+  List<Item> items=mg.items;
+  StringBuilder b=new StringBuilder();
+  if(items.isEmpty()){
+   b.append("未解析到题目（已收到 JSON，但 questions 为空）\n");
+  }else{
+   String c=card(items);
+   if(!c.isEmpty())b.append("答案卡：").append(c).append("\n\n");
+   for(int i=0;i<items.size();i++){
+    Item it=items.get(i);
+    b.append(it.number.isEmpty()?String.valueOf(i+1):it.number).append(". ").append(it.answer.isEmpty()?"?":it.answer);
+    if(!it.optionText.isEmpty())b.append("（").append(it.optionText).append("）");
+    if(!it.reason.isEmpty())b.append(" — ").append(it.reason);
+    b.append("\n");
+   }
+  }
+  if(mg.duplicates>0)b.append("合并重复题 ").append(mg.duplicates).append(" 条");
+  if(mg.filled>0)b.append("，补齐 ").append(mg.filled).append(" 条");
+  if(mg.duplicates>0&&mg.conflicts.isEmpty())b.append("，无冲突");
+  if(!mg.conflicts.isEmpty()){
+   if(mg.duplicates>0)b.append("；");
+   b.append("答案冲突 ").append(mg.conflicts.size()).append(" 处（保留首次）：").append(join(mg.conflicts,"；"));
+  }
+  if(mg.duplicates>0||!mg.conflicts.isEmpty())b.append("\n");
+  for(String n:notes)b.append(n).append("\n");
+  for(String f:fails)b.append(f).append("\n");
+  String out=b.toString().trim();
+  return out.isEmpty()?"未解析到题目":out;
+ }
+
+ static String truncate(String s,int max){
+  if(s==null)return "";
+  return s.length()<=max?s:s.substring(0,max)+"…";
+ }
+
+ /** Joins the per-page raw gateway contents (or failure text) for the 「查看原始返回」 toggle. */
+ static String rawPages(List<PageResult> pages){
+  StringBuilder b=new StringBuilder();
+  if(pages!=null)for(int i=0;i<pages.size();i++){
+   if(i>0)b.append("\n\n");
+   PageResult r=pages.get(i);
+   b.append("[页 ").append(i+1).append("]\n");
+   if(r==null)b.append("请求失败：无结果");
+   else if(r.error!=null)b.append("请求失败：").append(r.error);
+   else b.append(r.content==null?"":r.content);
+  }
+  return b.toString();
+ }
+
  static Object parseValue(String s){
   int[] p={0};
   Object v=value(s,p);

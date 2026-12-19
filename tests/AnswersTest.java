@@ -102,6 +102,34 @@ public class AnswersTest{
   eq(0,nm.duplicates);
   eq(0,Answers.merge(null).items.size());
 
+  // parallel per-page results: merged card, duplicate/conflict, page notes and failures
+  java.util.List<Answers.PageResult> pages=java.util.Arrays.asList(
+   Answers.PageResult.ok("{\"questions\":[{\"number\":\"3\",\"answer\":\"B\",\"option_text\":\"肺\"},{\"number\":\"4\",\"answer\":\"B\",\"option_text\":\"母令子虚\"}]}"),
+   Answers.PageResult.ok("{\"questions\":[{\"number\":\"3\",\"answer\":\"B\",\"reason\":\"勾选\"},{\"number\":\"6\",\"answer\":\"B\",\"option_text\":\"气能生血\"}],\"note\":\"第5题截断\"}"),
+   Answers.PageResult.fail("HTTP 502"));
+  String rp=Answers.renderPages(pages);
+  eq(true,rp.startsWith("答案卡：3-B 4-B 6-B\n\n3. B（肺） — 勾选\n4. B（母令子虚）\n6. B（气能生血）\n合并重复题 1 条，补齐 1 条，无冲突\n第 2 页备注：第5题截断\n第 3 页请求失败：HTTP 502"));
+  // conflicting answers across pages are surfaced
+  String rc=Answers.renderPages(java.util.Arrays.asList(Answers.PageResult.ok("{\"questions\":[{\"number\":\"1\",\"answer\":\"A\"}]}"),Answers.PageResult.ok("{\"questions\":[{\"number\":\"1\",\"answer\":\"C\"}]}")));
+  eq(true,rc.contains("合并重复题 1 条；答案冲突 1 处（保留首次）：1: A / C"));
+  // non-JSON page content is reported as a note, not silently dropped
+  String rn=Answers.renderPages(java.util.Arrays.asList(Answers.PageResult.ok("{\"questions\":[{\"number\":\"1\",\"answer\":\"A\"}]}"),Answers.PageResult.ok("1. B\n2. C")));
+  eq(true,rn.contains("第 2 页未返回 JSON：1. B"));
+  // empty content page is a failure
+  eq(true,Answers.renderPages(java.util.Arrays.asList(Answers.PageResult.ok(""),Answers.PageResult.ok("{\"questions\":[{\"number\":\"2\",\"answer\":\"D\"}]}"))).contains("第 1 页请求失败：网关返回了空内容"));
+  // single page delegates to render
+  eq("答案卡：1-A\n\n1. A",Answers.renderPages(java.util.Collections.singletonList(Answers.PageResult.ok("{\"questions\":[{\"number\":\"1\",\"answer\":\"A\"}]}"))));
+  eq("第 1 页请求失败：HTTP 500",Answers.renderPages(java.util.Collections.singletonList(Answers.PageResult.fail("HTTP 500"))));
+  // all pages fail: no questions but failures listed
+  eq(true,Answers.renderPages(java.util.Arrays.asList(Answers.PageResult.fail("超时"),Answers.PageResult.fail("HTTP 500"))).contains("第 1 页请求失败：超时\n第 2 页请求失败：HTTP 500"));
+  // raw view keeps per-page markers
+  String raw=Answers.rawPages(java.util.Arrays.asList(Answers.PageResult.ok("{\"questions\":[]}"),Answers.PageResult.fail("HTTP 502")));
+  eq("[页 1]\n{\"questions\":[]}\n\n[页 2]\n请求失败：HTTP 502",raw);
+  // truncate helper
+  eq("abc",Answers.truncate("abc",3));
+  eq("ab…",Answers.truncate("abcdef",2));
+  eq("",Answers.truncate(null,5));
+
   System.out.println(n+" answers checks passed");
  }
 }

@@ -27,5 +27,5 @@ zip -jq "$D/raw.apk" "$D/dex/classes.dex"
 (cd "$D/pkg"; zip -qr ../raw.apk assets lib)
 "$T/zipalign" -f 4 "$D/raw.apk" "$D/aligned.apk"
 if [[ ! -f build/debug.p12 ]]; then keytool -genkeypair -keyalg RSA -keysize 2048 -keystore build/debug.p12 -storepass android -alias practice-debug -dname 'CN=Practice Prototype Debug' -validity 3650; fi
-"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.7-fold-dedupe-arm64.apk "$D/aligned.apk"
-"$T/apksigner" verify --verbose build/PracticeReader-0.7-fold-dedupe-arm64.apk
+"$T/apksigner" sign --ks build/debug.p12 --ks-pass pass:android --out build/PracticeReader-0.8-parallel-arm64.apk "$D/aligned.apk"
+"$T/apksigner" verify --verbose build/PracticeReader-0.8-parallel-arm64.apk
