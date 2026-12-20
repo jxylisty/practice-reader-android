@@ -1,8 +1,6 @@
 package app.practice;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -17,40 +15,16 @@ import android.widget.TextView;
 public final class Fixture extends Activity {
     static Fixture foreground;
     static final String LABEL = "A. 程序计数器";
+    static final String OTHER="B. 程序状态字";
+    static final String STEM="1. PC 表示什么？";
+    static final String DRAFT_STEM="PC 表示什么？";
+    static final String DRAFT_ANSWER="程序计数器";
+    private boolean secure;
     private WebView web;
     private TextView status;
     private LinearLayout statusCard;
     private ImageView statusIcon;
-    private boolean loaded;
-    private static final String BASE = "https://practice.invalid/";
-
-    static final String HTML =
-            "<!doctype html><html lang='zh'><head><meta charset='utf-8'>"
-            + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            + "<style>"
-            + "body{margin:0;padding:18px 16px;background:#f8f9fc;color:#18181b;"
-            + "font:16px/1.5 -apple-system,'Noto Sans SC',sans-serif;}"
-            + ".tag{display:inline-block;margin-bottom:10px;padding:3px 10px;border-radius:999px;"
-            + "background:#eef2ff;border:1px solid #c7d2fe;color:#4f46e5;font-size:12px;font-weight:600;}"
-            + "h2{margin:0 0 14px;font-size:18px;font-weight:600;color:#18181b;letter-spacing:-0.01em;}"
-            + "fieldset{margin:0;padding:16px;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;"
-            + "box-shadow:0 1px 3px rgba(24,24,27,0.05);}"
-            + "legend{float:left;width:100%;padding:0;margin:0 0 14px;font-size:17px;font-weight:600;color:#18181b;}"
-            + "label{clear:both;display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:14px 14px;"
-            + "background:#f8f9fc;border:1px solid #e4e4e7;border-radius:11px;font-size:16px;color:#18181b;}"
-            + "label:last-child{margin-bottom:0;}"
-            + "label:has(input:checked){background:#eef2ff;border-color:#6366f1;color:#312e81;font-weight:600;}"
-            + "input[type='radio']{width:20px;height:20px;margin:0;accent-color:#4f46e5;flex-shrink:0;}"
-            + ".hint{margin:14px 2px 0;font-size:12.5px;color:#71717a;}"
-            + "</style></head><body>"
-            + "<div class='tag'>内置单选样例</div>"
-            + "<h2>本地模拟题</h2>"
-            + "<fieldset><legend>1. PC 表示什么？</legend>"
-            + "<label><input type='radio' name='q1' id='a' aria-label='A. 程序计数器'> A. 程序计数器</label>"
-            + "<label><input type='radio' name='q1' id='b' aria-label='B. 程序状态字'> B. 程序状态字</label>"
-            + "</fieldset>"
-            + "<p class='hint'>页面已禁用 JavaScript 与网络加载，可配合悬浮窗测试读屏与无障碍点击核实。</p>"
-            + "</body></html>";
+    private static final String BASE = "file:///android_asset/practice-fixture.html";
 
     @Override
     public void onCreate(Bundle b) {
@@ -99,11 +73,6 @@ public final class Fixture extends Activity {
         web.getSettings().setBlockNetworkLoads(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public void onPageFinished(WebView v, String url) {
-                loaded = BASE.equals(url);
-            }
-
-            @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 return true;
             }
@@ -114,33 +83,24 @@ public final class Fixture extends Activity {
         // Bottom Action Dock
         LinearLayout dock = Ui.card(this, Ui.SURFACE, 16, Ui.BORDER, 14, 13);
         Ui.shadow(dock, 2f, 0x1218181B);
-        LinearLayout choose = Ui.primaryButton(this, "确认选择模拟题 A", Ui.IC_CHECK, new Runnable() {
-            @Override public void run() {
-                if (!loaded || web == null) {
-                    report("样例尚未加载");
-                    return;
-                }
-                new AlertDialog.Builder(Fixture.this)
-                        .setTitle("确认操作")
-                        .setMessage("只在内置模拟题选择 A「程序计数器」，不提交。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("确认", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                select();
-                            }
-                        })
-                        .show();
-            }
-        });
-        dock.addView(choose, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView foot = Ui.text(this, "二次确认后仅通过无障碍 ACTION_CLICK 操作内置页面", 11.5f, Ui.INK_MUTED, false);
+        dock.addView(Ui.tonalButton(this,"切换受保护截图样例",0,Ui.SURFACE_MUTED,Ui.INK_SECONDARY,Ui.BORDER,()->{
+            secure=!secure;
+            if(secure)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            report(secure?"受保护样例已开启；悬浮窗截图应被拒绝":"受保护样例已关闭");
+        }));
+        dock.addView(Ui.tonalButton(this,"打开内置单选样例",0,Ui.SURFACE_MUTED,Ui.INK_SECONDARY,Ui.BORDER,
+                ()->startActivity(new android.content.Intent(this,NativePractice.class).putExtra(NativePractice.RADIO_MODE,true))));
+        dock.addView(Ui.tonalButton(this,"打开内置填空样例",0,Ui.SURFACE_MUTED,Ui.INK_SECONDARY,Ui.BORDER,
+                ()->startActivity(new android.content.Intent(this,NativePractice.class))));
+        TextView foot = Ui.text(this, "此 WebView 只读采集；填入验证在独立的内置样例。", 11.5f, Ui.INK_MUTED, false);
         foot.setGravity(Gravity.CENTER);
         dock.addView(foot, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 8, 0, 0));
         body.addView(dock, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         root.addView(body, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        web.loadDataWithBaseURL(BASE, HTML, "text/html", "UTF-8", null);
+        web.loadUrl(BASE);
     }
 
     @Override
@@ -153,10 +113,6 @@ public final class Fixture extends Activity {
     protected void onPause() {
         if (foreground == this) foreground = null;
         super.onPause();
-    }
-
-    boolean live() {
-        return foreground == this && !isFinishing() && loaded && web != null && BASE.equals(web.getUrl());
     }
 
     void report(String text) {
@@ -180,23 +136,8 @@ public final class Fixture extends Activity {
         status.setTextColor(fg);
     }
 
-    private void select() {
-        if (!live()) return;
-        final Reader r = Reader.instance;
-        if (r == null) {
-            report("请先启用「题目速读悬浮窗」无障碍服务");
-            return;
-        }
-        web.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (live()) r.confirmFixture(Fixture.this);
-            }
-        }, 180);
-    }
-
     @Override
     protected void onDestroy() {
-        loaded = false;
         if (web != null) {
             web.destroy();
             web = null;

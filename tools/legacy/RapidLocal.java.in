@@ -1,0 +1,12 @@
+package app.practice;
+import android.content.Context;
+import android.graphics.Bitmap;
+import java.util.List;
+/** Compatibility adapter for the historical Tesseract-only build. */
+final class RapidLocal implements AutoCloseable {
+    static final class Failure extends Exception { private static final long serialVersionUID=1; }
+    static final class Line { String text; }
+    static RapidLocal open(Context context)throws Failure { throw new Failure(); }
+    List<Line> recognize(Bitmap bitmap)throws Failure { throw new Failure(); }
+    public void close() {}
+}

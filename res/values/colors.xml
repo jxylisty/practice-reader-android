@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pr_primary">#4F46E5</color>
-    <color name="pr_primary_dark">#3730A3</color>
-    <color name="pr_accent">#4F46E5</color>
-    <color name="pr_bg">#F4F5F8</color>
+    <color name="pr_primary">#244ED8</color>
+    <color name="pr_primary_dark">#1E40AF</color>
+    <color name="pr_accent">#244ED8</color>
+    <color name="pr_bg">#F5F7FD</color>
     <color name="pr_surface">#FFFFFF</color>
-    <color name="pr_ink">#18181B</color>
+    <color name="pr_ink">#151C2C</color>
 </resources>

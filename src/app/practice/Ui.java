@@ -41,24 +41,24 @@ import android.widget.TextView;
  */
 final class Ui {
     // Light surface & neutral scale (Zinc)
-    static final int BG             = 0xFFF4F5F8;
+    static final int BG             = 0xFFF5F7FD;
     static final int SURFACE        = 0xFFFFFFFF;
     static final int SURFACE_SOFT   = 0xFFF8F9FC;
     static final int SURFACE_MUTED  = 0xFFF1F2F6;
-    static final int BORDER         = 0xFFE4E4E7;
+    static final int BORDER         = 0xFFD7DEEE;
     static final int BORDER_STRONG  = 0xFFD4D4D8;
     static final int BORDER_FOCUS   = 0xFF6366F1;
-    static final int INK            = 0xFF18181B;
+    static final int INK            = 0xFF151C2C;
     static final int INK_SECONDARY  = 0xFF52525B;
     static final int INK_MUTED      = 0xFF71717A;
     static final int INK_FAINT      = 0xFFA1A1AA;
 
     // Brand accent (Indigo)
-    static final int PRIMARY        = 0xFF4F46E5;
-    static final int PRIMARY_DARK   = 0xFF4338CA;
-    static final int PRIMARY_SOFT   = 0xFFEEF2FF;
-    static final int PRIMARY_BORDER = 0xFFC7D2FE;
-    static final int PRIMARY_LIGHT  = 0xFF818CF8;
+    static final int PRIMARY        = 0xFF244ED8;
+    static final int PRIMARY_DARK   = 0xFF1E40AF;
+    static final int PRIMARY_SOFT   = 0xFFE4ECFF;
+    static final int PRIMARY_BORDER = 0xFFC4D4FF;
+    static final int PRIMARY_LIGHT  = 0xFF8BA9FF;
 
     // Semantic feedback
     static final int SUCCESS        = 0xFF059669;

@@ -38,7 +38,7 @@ final class SettingsStore {
     }
 
     static boolean saveKeyEnabled(Context c) {
-        return endpoint(c).getBoolean("save_key", true);
+        return endpoint(c).getBoolean("save_key", false);
     }
 
     static String savedKey(Context c) {

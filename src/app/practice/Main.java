@@ -74,7 +74,7 @@ public class Main extends Activity {
         LinearLayout titleCol = Ui.col(this);
         LinearLayout titleLine = Ui.row(this);
         titleLine.addView(Ui.text(this, "题目速读", 21f, Ui.INK, true));
-        LinearLayout ver = Ui.pill(this, "0.3.1", Ui.PRIMARY_SOFT, Ui.PRIMARY, Ui.PRIMARY_BORDER, false, 0);
+        LinearLayout ver = Ui.pill(this, "0.9", Ui.PRIMARY_SOFT, Ui.PRIMARY, Ui.PRIMARY_BORDER, false, 0);
         titleLine.addView(ver, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0, 0, 0));
         titleCol.addView(titleLine);
         TextView sub = Ui.text(this, "本地无障碍读屏与预览工作台", 12.5f, Ui.INK_MUTED, false);
@@ -123,6 +123,13 @@ public class Main extends Activity {
         overlayEntrySub = extractEntrySubtitle(ovCard);
         content.addView(ovCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
 
+        content.addView(entryCard(Ui.IC_IMAGES, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, "本地截图识别", "系统选择一张截图；离线识别、校对并复制", () -> startActivity(new Intent(Main.this, Ocr.class))));
+        content.addView(entryCard(Ui.IC_TARGET, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
+                "本机选填验收", "打开自有单选页后，点悬浮窗「开始读题」",
+                () -> startActivity(new Intent(Main.this, NativePractice.class).putExtra(NativePractice.RADIO_MODE,true))));
+        content.addView(entryCard(Ui.IC_BOOK, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
+                "本机填空验收", "打开自有填空页后，点悬浮窗「开始读题」",
+                () -> startActivity(new Intent(Main.this, NativePractice.class))));
         // Section: Practice Sandbox
         TextView sec1 = Ui.text(this, "验证与练习", 12.5f, Ui.INK_MUTED, true);
         content.addView(sec1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
@@ -169,7 +176,7 @@ public class Main extends Activity {
 
         LinearLayout chipRow1 = Ui.row(this);
         chipRow1.addView(Ui.pill(this, "仅点击时截屏", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow1.addView(Ui.pill(this, "无本地 OCR", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
+        chipRow1.addView(Ui.pill(this, "支持离线 OCR", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         chipRow1.addView(Ui.pill(this, "不读剪贴板", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
         guardCard.addView(chipRow1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
 
