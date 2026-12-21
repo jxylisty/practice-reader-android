@@ -74,7 +74,7 @@ public class Reader extends AccessibilityService {
     private static final int TONE_DANGER  = 3;
 
     private static final int EDGE_MARGIN_DP = 10;
-    private static final int DOCK_WIDTH_DP  = 228;
+    private static final int DOCK_WIDTH_DP  = 244;
     private static final long IDLE_DIM_MS   = 3500L;
     private static final int MAX_SHOTS      = 6;
     private static final int SHOT_MAX_W     = 960;
@@ -104,6 +104,51 @@ public class Reader extends AccessibilityService {
     }
 
     static Reader instance;
+    private static boolean resultsRequested;
+    private boolean dockAdvanced;
+    private String latestReadText = "";
+    private int readEpoch;
+
+    static boolean takeResultsRequest() {
+        boolean requested = resultsRequested;
+        resultsRequested = false;
+        return requested;
+    }
+
+    String latestReading() { return latestReadText; }
+
+    private void rememberReading(String text) {
+        if (text==null || text.trim().isEmpty()) return;
+        int end=Math.min(text.length(),12000);
+        if(end<text.length()&&Character.isHighSurrogate(text.charAt(end-1)))end--;
+        latestReadText=text.substring(0,end);
+    }
+
+    void showBubbleFromHome() {
+        if (destroyed || wm==null) return;
+        if (active || shotActive || panel!=null) {
+            msg("当前读题仍在进行，请先查看结果或暂停。");
+            return;
+        }
+        dockAdvanced=false;
+        dockMode=MODE_BUBBLE;
+        renderChip();
+    }
+
+    private void openResultsFromDock() {
+        close();
+        dockMode=MODE_BUBBLE;
+        renderChip();
+        resultsRequested=true;
+        try {
+            Intent i=new Intent(this, Main.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+        } catch (RuntimeException error) {
+            resultsRequested=false;
+            msg("请在拾题首页打开「结果与草稿」");
+        }
+    }
     final Handler ui = new Handler(Looper.getMainLooper());
     WindowManager wm;
     View chip, panel, toastPill;
@@ -391,6 +436,9 @@ public class Reader extends AccessibilityService {
     @Override
     public void onDestroy() {
         destroyed = true;
+        resultsRequested=false;
+        latestReadText="";
+        readEpoch++;
         if (instance == this) instance = null;
         cancelSnap();
         ui.removeCallbacksAndMessages(null);
@@ -504,7 +552,7 @@ public class Reader extends AccessibilityService {
 
         // Frosted Obsidian Circular Body (centered inside larger wrapper so badge & shadow never clip)
         FrameLayout body = new FrameLayout(this);
-        body.setBackground(Ui.rippleCircle(Ui.FLOAT_BG, Ui.FLOAT_RIPPLE, Ui.FLOAT_BORDER, Ui.dpF(this, 1)));
+        body.setBackground(Ui.rippleCircle(Ui.PRIMARY, Ui.RIPPLE_WHITE, Ui.PRIMARY_DARK, Ui.dpF(this, 1)));
         Ui.shadow(body, 6f, 0x66000000);
         int iconDp = Math.round(bubbleSizeDp * 0.44f);
         ImageView icon = Ui.iconView(this, Ui.IC_BRAND, Ui.FLOAT_INK, iconDp);
@@ -536,171 +584,86 @@ public class Reader extends AccessibilityService {
         } : null;
         attachDragBehavior(wrap, wrapPx, wrapPx, true, new Runnable() {
             @Override public void run() {
+                dockAdvanced = false;
                 dockMode = MODE_DOCK;
                 renderChip();
             }
         }, longAction);
 
-        wrap.setContentDescription("题目速读悬浮球，轻点展开，长按读屏");
+        wrap.setContentDescription(SettingsStore.longPressScan(this) ? "拾题悬浮球，轻点展开，长按读题" : "拾题悬浮球，轻点展开");
         chip = wrap;
         wm.addView(chip, chipLp);
         scheduleDim();
     }
 
     private void buildDock() {
-        final int wPx = dp(DOCK_WIDTH_DP);
-        LinearLayout card = Ui.col(this);
-        card.setBackground(Ui.roundRect(Ui.FLOAT_PANEL, Ui.dpF(this, 18), Ui.FLOAT_BORDER, Ui.dpF(this, 1)));
-        card.setPadding(dp(10), dp(10), dp(10), dp(10));
-        Ui.shadow(card, 14f, 0x88000000);
+        final int width = Math.min(dp(DOCK_WIDTH_DP),Math.max(dp(96),metrics().widthPixels-dp(2*EDGE_MARGIN_DP)));
+        LinearLayout card=Ui.col(this);
+        card.setBackground(Ui.roundRect(Ui.BG,dp(17),Ui.BORDER,dp(1)));
+        card.setPadding(dp(10),dp(8),dp(10),dp(10));
+        Ui.shadow(card,5f,0x35151C2C);
 
-        // Draggable Header Bar
-        LinearLayout header = Ui.row(this);
-        header.setPadding(dp(4), dp(2), dp(2), dp(8));
-        header.addView(Ui.iconView(this, Ui.IC_BRAND, Ui.PRIMARY_LIGHT, 16), Ui.lpM(this, dp(16), dp(16), 0, 0, 7, 0));
-        header.addView(Ui.text(this, "题目速读", 13.5f, Ui.FLOAT_INK, true), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout collapseBtn = Ui.iconButton(
-                this, Ui.IC_MINUS, Ui.FLOAT_MUTED, Ui.FLOAT_TILE, 0, Ui.FLOAT_RIPPLE, 26, 14, "收起悬浮球",
-                new Runnable() {
-                    @Override public void run() {
-                        dockMode = MODE_BUBBLE;
-                        renderChip();
-                    }
-                }
-        );
-        header.addView(collapseBtn);
-        card.addView(header);
+        LinearLayout header=Ui.row(this);
+        header.setPadding(dp(5),0,0,dp(4));
+        header.addView(Ui.iconView(this,Ui.IC_BRAND,Ui.PRIMARY,20),Ui.lpM(this,dp(20),dp(20),0,0,7,0));
+        header.addView(Ui.text(this,"拾题",18f,Ui.INK,true),Ui.lp(0,-2,1f));
+        header.addView(Ui.iconButton(this,Ui.IC_MINUS,Ui.PRIMARY,Ui.PRIMARY_SOFT,0,Ui.RIPPLE_DARK,48,17,
+                "收起悬浮窗",()->{dockAdvanced=false;dockMode=MODE_BUBBLE;renderChip();}));
+        card.addView(header,Ui.lp(-1,-2));
 
-        card.addView(dockActionTile(Ui.IC_SCAN, Ui.PRIMARY_LIGHT, "开始读题",
-                "本机练习选填 · 其他页面只读", this::startFromDock),
-                Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
-
-        // Row 1: Screenshot Vision Actions (best for Mini Programs / WebView / Canvas)
-        LinearLayout shotRow = Ui.row(this);
-        shotRow.addView(dockGridTile(Ui.IC_CAMERA, 0xFFA78BFA, "截屏识题", "单页本机转录", new Runnable() {
-            @Override public void run() { beginShot(false); }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 3, 0));
-        shotRow.addView(dockGridTile(Ui.IC_IMAGES, 0xFF2DD4BF, "多页截屏", "连截 ≤" + SettingsStore.maxShots(this) + " 页", new Runnable() {
-            @Override public void run() { beginShot(true); }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 0, 0));
-        card.addView(shotRow, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
-
-        // Row 2: Accessibility Text Actions (fast & lightweight)
-        LinearLayout a11yRow = Ui.row(this);
-        a11yRow.addView(dockGridTile(Ui.IC_SCAN, Ui.PRIMARY_LIGHT, "读文字", "当前可见树", new Runnable() {
-            @Override public void run() { begin(false); }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 3, 0));
-        a11yRow.addView(dockGridTile(Ui.IC_LAYERS, 0xFF38BDF8, "读多页", "翻页 ≤8 页", new Runnable() {
-            @Override public void run() { begin(true); }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 3, 0, 0, 0));
-        card.addView(a11yRow, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
-
-        boolean fresh = isArmedFresh();
-        String targetSub = fresh ? ("已保存 · 剩余 " + armedRemainSec() + "s") : "需先在样例预览保存";
-        card.addView(dockActionTile(Ui.IC_TARGET, fresh ? Ui.SUCCESS_LIGHT : Ui.FLOAT_MUTED, "样例核对", targetSub, new Runnable() {
-            @Override public void run() {
-                dockMode = MODE_BUBBLE;
-                renderChip();
-                relocate();
-            }
-        }), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
-
-        card.addView(dockActionTile(Ui.IC_PASTE, Ui.WARNING_LIGHT, "粘贴文字", "手动编辑不读剪贴板", new Runnable() {
-            @Override public void run() {
-                if (active) stop("采集取消");
-                if (shotActive) cancelShots("截屏取消");
-                preview("", Collections.<Align.Question>emptyList(), false, "手动粘贴，不读取剪贴板");
-            }
-        }));
-
-        card.addView(dockActionTile(Ui.IC_PASTE, Ui.SUCCESS_LIGHT, "答案草稿", drafts.rows().size()+" 题 · 本次会话", ()->{
-            draftExpanded=true;
-            preview("", Collections.<Align.Question>emptyList(), false, "手动粘贴 · 可直接查看会话草稿");
-        }));
-        card.addView(Ui.divider(this, Ui.FLOAT_DIVIDER), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), 2, 9, 2, 8));
-
-        // Footer Mini Actions (Home / Settings / Disable)
-        LinearLayout footer = Ui.row(this);
-        footer.addView(dockMiniButton(Ui.IC_HOME, Ui.FLOAT_INK, "主页", new Runnable() {
-            @Override public void run() {
-                dockMode = MODE_BUBBLE;
-                renderChip();
-                Intent i = new Intent(Reader.this, Main.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                startActivity(i);
-            }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 2, 0));
-
-        footer.addView(dockMiniButton(Ui.IC_SETTINGS, Ui.PRIMARY_LIGHT, "设置", new Runnable() {
-            @Override public void run() {
-                openSettings(SettingsActivity.TAB_OVERLAY);
-            }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2, 0, 2, 0));
-
-        footer.addView(dockMiniButton(Ui.IC_POWER, Ui.DANGER_LIGHT, "关闭", new Runnable() {
-            @Override public void run() {
-                disableSelf();
-            }
-        }), Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 2, 0, 0, 0));
-        card.addView(footer);
-
-        // Estimate dock height for clamping so it never clips off bottom
-        int estH = dp(405);
-        int anchorY = savedBubbleY >= 0 ? savedBubbleY : Math.round(metrics().heightPixels * 0.24f);
-        chipLp = baseLp(wPx, ViewGroup.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, Gravity.TOP | Gravity.LEFT);
-        chipLp.x = edgeX(dockRight, wPx);
-        chipLp.y = clampY(anchorY, estH);
-
-        attachDragBehavior(header, wPx, estH, false, null, null);
-
-        card.setScaleX(0.88f);
-        card.setScaleY(0.88f);
-        card.setAlpha(0f);
-        chip = card;
-        wm.addView(chip, chipLp);
-        chip.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(170).setInterpolator(new DecelerateInterpolator()).start();
+        LinearLayout body=Ui.col(this);
+        LinearLayout start=Ui.primaryButton(this,"开始读题",Ui.IC_SCAN,this::startFromDock);
+        start.setMinimumHeight(dp(52));
+        body.addView(start,Ui.lpM(this,-1,-2,0,2,0,7));
+        body.addView(dockSecondary("结果与草稿",Ui.IC_BOOK,this::openResultsFromDock),Ui.lpM(this,-1,-2,0,0,0,6));
+        LinearLayout advanced=dockSecondary(dockAdvanced?"收起更多方式":"更多方式",
+                dockAdvanced?Ui.IC_CHEV_UP:Ui.IC_CHEV_DOWN,()->{dockAdvanced=!dockAdvanced;renderChip();});
+        advanced.setSelected(dockAdvanced);
+        body.addView(advanced,Ui.lp(-1,-2));
+        if (dockAdvanced) {
+            body.addView(Ui.divider(this,Ui.BORDER),Ui.lpM(this,-1,dp(1),0,6,0,4));
+            addDockOption(body,"截图识题",Ui.IC_CAMERA,()->beginShot(false));
+            addDockOption(body,"多页截屏",Ui.IC_IMAGES,()->beginShot(true));
+            addDockOption(body,"读文字",Ui.IC_SCAN,()->begin(false));
+            addDockOption(body,"读多页",Ui.IC_LAYERS,()->begin(true));
+            addDockOption(body,"粘贴文字",Ui.IC_PASTE,()->{
+                preview("",Collections.<Align.Question>emptyList(),false,"手动粘贴，不读取剪贴板");
+            });
+            if (isArmedFresh())
+                addDockOption(body,"样例核对",Ui.IC_TARGET,this::relocate);
+            addDockOption(body,"悬浮窗设置",Ui.IC_SETTINGS,()->openSettings(SettingsActivity.TAB_OVERLAY));
+            addDockOption(body,"关闭悬浮服务",Ui.IC_POWER,this::disableSelf);
+        }
+        ScrollView scroll=new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(dockAdvanced);
+        scroll.addView(body,Ui.lp(-1,-2));
+        int maxH=Math.max(dp(110),metrics().heightPixels-dp(112));
+        int widthInside=Math.max(1,width-dp(20));
+        body.measure(View.MeasureSpec.makeMeasureSpec(widthInside,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        header.measure(View.MeasureSpec.makeMeasureSpec(widthInside,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        int totalTop=header.getMeasuredHeight()+dp(18);
+        int bodyHeight=Math.min(body.getMeasuredHeight(),Math.max(dp(48),maxH-totalTop));
+        card.addView(scroll,Ui.lp(-1,bodyHeight));
+        int estH=totalTop+bodyHeight;
+        int anchor=savedBubbleY>=0?savedBubbleY:Math.round(metrics().heightPixels*.24f);
+        chipLp=baseLp(width,-2,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,Gravity.TOP|Gravity.LEFT);
+        chipLp.x=edgeX(dockRight,width);
+        chipLp.y=clampY(anchor,estH);
+        attachDragBehavior(header,width,estH,false,null,null);
+        chip=card;
+        wm.addView(card,chipLp);
     }
 
-    private LinearLayout dockGridTile(int icon, int iconColor, String title, String sub, final Runnable onClick) {
-        LinearLayout tile = Ui.col(this);
-        tile.setPadding(dp(9), dp(9), dp(9), dp(8));
-        tile.setBackground(Ui.rippleRound(Ui.FLOAT_TILE, Ui.FLOAT_RIPPLE, Ui.dpF(this, 12), 0x1AFFFFFF, Ui.dpF(this, 0.75f)));
-        tile.setClickable(true);
-        tile.setFocusable(true);
-        LinearLayout top = Ui.row(this);
-        top.addView(Ui.iconBadge(this, icon, iconColor, 0xFF1E1E22, 0, 26, 14, 8), Ui.lpM(this, dp(26), dp(26), 0, 0, 6, 0));
-        top.addView(Ui.text(this, title, 12.2f, Ui.FLOAT_INK, true));
-        tile.addView(top);
-        tile.addView(Ui.text(this, sub, 10f, Ui.FLOAT_MUTED, false), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 5, 0, 0));
-        tile.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.tapHaptic(v);
-                onClick.run();
-            }
-        });
-        return tile;
+    private LinearLayout dockSecondary(String text,int icon,Runnable action) {
+        LinearLayout row=Ui.tonalButton(this,text,icon,Ui.SURFACE,Ui.INK,Ui.BORDER,action);
+        row.setMinimumHeight(dp(48));
+        return row;
     }
 
-    private LinearLayout dockActionTile(int icon, int iconColor, String title, String sub, final Runnable onClick) {
-        LinearLayout tile = Ui.row(this);
-        tile.setPadding(dp(10), dp(9), dp(10), dp(9));
-        tile.setBackground(Ui.rippleRound(Ui.FLOAT_TILE, Ui.FLOAT_RIPPLE, Ui.dpF(this, 12), 0x1AFFFFFF, Ui.dpF(this, 0.75f)));
-        tile.setClickable(true);
-        tile.setFocusable(true);
-        tile.addView(Ui.iconBadge(this, icon, iconColor, 0xFF1E1E22, 0, 30, 16, 9));
-
-        LinearLayout meta = Ui.col(this);
-        meta.addView(Ui.text(this, title, 13f, Ui.FLOAT_INK, true));
-        meta.addView(Ui.text(this, sub, 10.6f, Ui.FLOAT_MUTED, false), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 2, 0, 0));
-        tile.addView(meta, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 9, 0, 0, 0));
-
-        tile.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.tapHaptic(v);
-                onClick.run();
-            }
-        });
-        return tile;
+    private void addDockOption(LinearLayout parent,String text,int icon,Runnable action) {
+        parent.addView(dockSecondary(text,icon,action),Ui.lpM(this,-1,-2,0,2,0,2));
     }
 
     private void openSettings(String tab) {
@@ -717,55 +680,43 @@ public class Reader extends AccessibilityService {
         startActivity(i);
     }
 
-    private LinearLayout dockMiniButton(int icon, int color, String label, final Runnable onClick) {
-        LinearLayout b = Ui.row(this);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(4), dp(8), dp(4), dp(8));
-        b.setBackground(Ui.rippleRound(Ui.FLOAT_TILE, Ui.FLOAT_RIPPLE, Ui.dpF(this, 10), 0, 0));
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.addView(Ui.iconView(this, icon, color, 13), Ui.lpM(this, dp(13), dp(13), 0, 0, 4, 0));
-        b.addView(Ui.text(this, label, 11.2f, color, true));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.tapHaptic(v);
-                onClick.run();
-            }
-        });
-        return b;
-    }
-
     private void buildScanningPill() {
         LinearLayout pill = Ui.row(this);
         pill.setPadding(dp(12), dp(9), dp(12), dp(9));
         pill.setBackground(Ui.rippleRound(Ui.FLOAT_PANEL, Ui.FLOAT_RIPPLE, Ui.dpF(this, 999), Ui.WARNING_LIGHT, Ui.dpF(this, 1)));
         Ui.shadow(pill, 10f, 0x77000000);
         pill.setClickable(true);
+        pill.setFocusable(true);
+        pill.setMinimumHeight(dp(48));
+        pill.setContentDescription("正在读题，点按暂停");
 
         scanningDot = new View(this);
         scanningDot.setBackground(Ui.circle(Ui.WARNING_LIGHT, 0, 0));
         pill.addView(scanningDot, Ui.lpM(this, dp(8), dp(8), 0, 0, 8, 0));
 
-        scanningLabel = Ui.text(this, shotActive ? (shotMulti ? "多页截屏 · 准备中…" : "正在截屏…") : (multi ? "读多页 · 准备中…" : "读屏中…"), 12.5f, Ui.FLOAT_INK, true);
-        pill.addView(scanningLabel, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 10, 0));
+        scanningLabel = Ui.text(this, shotActive ? "正在读取图像" : "正在读题", 12.5f, Ui.FLOAT_INK, true);
+        scanningLabel.setMaxLines(1);
+        scanningLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pill.addView(scanningLabel, Ui.lpWM(this,0,-2,1f,0,0,10,0));
 
-        TextView cancelTxt = Ui.text(this, "取消", 11.5f, Ui.WARNING_LIGHT, true);
+        TextView cancelTxt = Ui.text(this, "暂停", 12f, Ui.PRIMARY_LIGHT, true);
         pill.addView(cancelTxt);
 
         pill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Ui.tapHaptic(v);
                 if (shotActive) {
-                    finishShots("已取消，保留已截 " + shots.size() + " 页");
+                    rapidAfterShot=false;
+                    finishShots("已暂停，保留已截 " + shots.size() + " 页");
                 } else {
-                    stop("已取消");
+                    pauseRead();
                 }
             }
         });
 
-        int estW = dp(170);
-        int estH = dp(40);
-        chipLp = baseLp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, Gravity.TOP | Gravity.LEFT);
+        int estW = Math.min(dp(216),Math.max(dp(96),metrics().widthPixels-dp(2*EDGE_MARGIN_DP)));
+        int estH = dp(48);
+        chipLp = baseLp(estW, ViewGroup.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, Gravity.TOP | Gravity.LEFT);
         chipLp.x = edgeX(dockRight, estW);
         chipLp.y = clampY(savedBubbleY >= 0 ? savedBubbleY : dp(100), estH);
         chip = pill;
@@ -903,8 +854,31 @@ public class Reader extends AccessibilityService {
         }
     }
 
+    private void pauseRead() {
+        if (!active) return;
+        AccessibilityNodeInfo root=appRoot();
+        if (root==null || root.getPackageName()==null || !pkg.contentEquals(root.getPackageName()) || root.getWindowId()!=win) {
+            stop("目标窗口已变化");
+            return;
+        }
+        if (lines.isEmpty()) { stop("已暂停，尚未读到内容"); return; }
+        String text=String.join("\n",lines);
+        text=text.substring(0,Math.min(12000,text.length()));
+        List<Align.Question> captured=new ArrayList<>(questions);
+        active=false;
+        readEpoch++;
+        rapidWhenNodesMissing=false;
+        ui.removeCallbacks(pulseRunnable);
+        lines.clear();
+        questions.clear();
+        rememberReading(text);
+        // Pausing a task only opens a read-only preview of already-collected material.
+        preview(text,captured,false,"已暂停 · 已保留本轮读到的内容");
+    }
+
     void stop(String s) {
         active = false;
+        readEpoch++;
         ui.removeCallbacks(pulseRunnable);
         lines.clear();
         questions.clear();
@@ -1098,6 +1072,10 @@ public class Reader extends AccessibilityService {
         }
         final NativePractice owned = NativePractice.current;
         if (owned == null || !owned.live()) {
+            if (Main.launcherSurfaceVisible()) {
+                showPill("先返回练习页面，再点开始读题", TONE_INFO);
+                return;
+            }
             begin(false, true); // Read-only path; explicit local screen read fallback.
             return;
         }
@@ -1134,11 +1112,10 @@ public class Reader extends AccessibilityService {
         }
         dockMode = MODE_BUBBLE;
         renderChip();
-        ui.postDelayed(new Runnable() {
-            @Override public void run() {
-                startRead(m, quickLocal);
-            }
-        }, 180);
+        final int oldEpoch=++readEpoch;
+        ui.postDelayed(()->{
+            if(oldEpoch==readEpoch&&!destroyed)startRead(m,quickLocal);
+        },180);
     }
 
     void startRead(boolean m, boolean quickLocal) {
@@ -1239,9 +1216,7 @@ public class Reader extends AccessibilityService {
             return;
         }
         if (pages == 0 && s.lines.isEmpty() && retry++ == 0) {
-            ui.postDelayed(new Runnable() {
-                @Override public void run() { step(); }
-            }, 400);
+            continueReadingAfter(400);
             return;
         }
         int before = lines.size();
@@ -1290,8 +1265,10 @@ public class Reader extends AccessibilityService {
                     + stopReason + emptyHint
                     + (nodeHasVisual?" · 发现图像节点，建议保留原图":"")
                     + (nodeOverlapUnknown>0?" · "+nodeOverlapUnknown+" 处跨屏重叠未确认，可能漏题":"");
+            String visible=all.substring(0,Math.min(12000,all.length()));
+            rememberReading(visible);
             preview(
-                    all.substring(0, Math.min(12000, all.length())),
+                    visible,
                     new ArrayList<>(questions),
                     getPackageName().equals(pkg),
                     diag
@@ -1300,9 +1277,12 @@ public class Reader extends AccessibilityService {
             questions.clear();
             return;
         }
-        ui.postDelayed(new Runnable() {
-            @Override public void run() { step(); }
-        }, 450);
+        continueReadingAfter(450);
+    }
+
+    private void continueReadingAfter(long delayMs) {
+        final int oldEpoch=readEpoch;
+        ui.postDelayed(()->{if (oldEpoch == readEpoch && active && !destroyed) step();},delayMs);
     }
 
     void relocate() {
@@ -2246,6 +2226,7 @@ public class Reader extends AccessibilityService {
                             @Override public void run() {
                                 if (token != generation) return;
                                 if (okTxt != null && !okTxt.trim().isEmpty()) {
+                                    rememberReading(okTxt);
                                     preview(okTxt, Collections.<Align.Question>emptyList(), false,
                                             summary+" 耗时 "+ms+" ms。原文完整保留，可手动复制。"+(okTxt.length()>12000?" 单次发送上限为 12000 字，请手动分段。":""));
                                 } else {

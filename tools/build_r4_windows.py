@@ -9,7 +9,11 @@ up=Path(os.environ.get('SHITI_TESS_INPUT',str(root/'upstream')))
 ort=Path(os.environ['SHITI_ORT_AAR'])
 assets=Path(os.environ['SHITI_RAPID_ASSETS'])
 pure='Align WindowPolicy ClickGuard OcrPolicy Core Vision ShotPolicy Pages Answers CaptureGate BatchText Drafts Settle OwnedAuto'.split()
-application='app.practice.integrated.r4'
+application=os.environ.get('SHITI_APP_ID','app.practice.integrated.r4')
+label=os.environ.get('SHITI_APP_LABEL','\u62fe\u9898 R4')
+version=os.environ.get('SHITI_APP_VERSION','0.9-r4')
+version_code=os.environ.get('SHITI_APP_CODE','14')
+assert all(x.isidentifier() for x in application.split('.')) and version_code.isdigit()
 pins={
  'tess.aar':'bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a',
  'chi_sim.traineddata':'a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730',
@@ -33,10 +37,10 @@ shutil.copy2(root/'AndroidManifest.xml',d)
 for f in [d/'AndroidManifest.xml',*(d/'src').rglob('*.java'),*(d/'tests').glob('*.java')]:
  t=f.read_text(encoding='utf-8').replace('app.practice',application)
  if f.name=='AndroidManifest.xml':
-  t=t.replace('versionCode="10"','versionCode="14"').replace('0.9-integration','0.9-r4')
+  t=t.replace('versionCode="10"',f'versionCode="{version_code}"').replace('0.9-integration',version)
  f.write_text(t,encoding='utf-8')
 strings=d/'res/values/strings.xml'
-strings.write_text(strings.read_text(encoding='utf-8').replace('\u9898\u76ee\u901f\u8bfb','\u62fe\u9898 R4'),encoding='utf-8')
+strings.write_text(strings.read_text(encoding='utf-8').replace('\u9898\u76ee\u901f\u8bfb',label),encoding='utf-8')
 for n in ('classes','testclasses','dex'):(d/n).mkdir()
 def run(*args,**kw):
  sp.run(list(map(str,args)),cwd=d,check=True,**kw)
@@ -76,7 +80,7 @@ key=d/'fresh-preview.p12'
 run('keytool','-genkeypair','-storetype','PKCS12','-keystore',key,'-alias','preview',
     '-storepass:env','SHITI_EPHEMERAL_PASSWORD','-keypass:env','SHITI_EPHEMERAL_PASSWORD',
     '-keyalg','RSA','-keysize','2048','-validity','365','-dname','CN=Shiti R4 Independent Preview',env=env)
-out=d/'Shiti-R4-arm64.apk'
+out=d/f'Shiti-{version}-arm64.apk'
 run(bt/'apksigner.bat','sign','--ks',key,'--ks-pass','env:SHITI_EPHEMERAL_PASSWORD','--out',out,'aligned.apk',env=env)
 run(bt/'apksigner.bat','verify','--verbose',out)
 run(bt/'zipalign.exe','-c','-P','16','4',out)

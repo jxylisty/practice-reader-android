@@ -14,6 +14,12 @@ class Core {
   String p=u.getRawPath().replaceAll("/+$","");if(!p.endsWith("/v1"))p+="/v1";
   return new URL(u.getScheme()+"://"+u.getRawAuthority()+p+"/chat/completions");
  }
+ static URL modelsUrl(String raw,String secret)throws Exception{
+  URL chat=url(raw,secret);
+  String p=chat.getPath(), suffix="/chat/completions";
+  if(!p.endsWith(suffix))throw new IllegalArgumentException();
+  return new URL(chat.getProtocol(),chat.getHost(),chat.getPort(),p.substring(0,p.length()-suffix.length())+"/models");
+ }
  static URL ocrUrl(String raw)throws Exception{
   URI u=URI.create(raw.trim());String h=u.getHost();if(h==null||u.getRawUserInfo()!=null||u.getRawQuery()!=null||u.getRawFragment()!=null||u.getPort()>65535)throw new IllegalArgumentException();
   boolean local=h.matches("(10|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))(\\.[0-9]{1,3})+")&&h.split("\\.").length==4;

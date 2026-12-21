@@ -23,6 +23,11 @@ public class CoreTest{
   URL u=Core.url("http://127.0.0.1:7863", "");
   eq("http://127.0.0.1:7863/v1/chat/completions".equals(u.toString()),true,"url path");
   eq("http://192.168.1.5:7863/api/v1/chat/completions".equals(Core.url("http://192.168.1.5:7863/api/v1","").toString()),true,"v1 path");
-  System.out.println("16 core-url checks passed");
+  eq(true,"https://gateway.example/v1/models".equals(Core.modelsUrl("https://gateway.example","k").toString()),"default models path");
+  eq(true,"https://gateway.example:8443/zero/v1/models".equals(Core.modelsUrl("https://gateway.example:8443/zero/v1/","k").toString()),"models prefix and port");
+  eq(true,"https://[2001:db8::1]:8443/zero/v1/models".equals(Core.modelsUrl("https://[2001:db8::1]:8443/zero","k").toString()),"IPv6 matches chat authority");
+  try {Core.modelsUrl("http://192.168.1.5:7863","k");throw new AssertionError("models HTTPS required with key");} catch(IllegalArgumentException expected){}
+  try {Core.modelsUrl("https://gateway.example/v1?token=invalid","");throw new AssertionError("models rejects query secrets");} catch(IllegalArgumentException expected){}
+  System.out.println("21 core-url and model discovery checks passed");
  }
 }

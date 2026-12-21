@@ -213,14 +213,14 @@ public class SettingsActivity extends Activity {
                 Ui.dpF(this, 1.9f)
         ));
         if (apiOk) {
-            apiStatusTitle.setText("当前网关已就绪");
+            apiStatusTitle.setText("已保存网关设置");
             apiStatusTitle.setTextColor(Ui.SUCCESS);
             String host = SettingsStore.base(this).replaceFirst("^https?://", "");
             apiStatusSub.setText(host + " · " + SettingsStore.model(this) + (hasKey ? " · 已填密钥" : " · 无密钥"));
         } else {
             apiStatusTitle.setText("尚未配置 API 网关");
             apiStatusTitle.setTextColor(Ui.PRIMARY);
-            apiStatusSub.setText("在此统一配置地址、模型与密钥，悬浮窗预览可直接一键发送");
+            apiStatusSub.setText("填地址后可直接获取模型。读题与本机识别无需网关。");
         }
     }
 
@@ -246,13 +246,17 @@ public class SettingsActivity extends Activity {
         Ui.shadow(form, 1f, 0x0F18181B);
 
         form.addView(Ui.text(this, "网关地址（Base URL）", 12.5f, Ui.INK, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 5));
-        baseInput = Ui.inputField(this, "如 http://172.19.x.x:7864/v1 或 https://...", SettingsStore.base(this), 1, 1, false);
+        baseInput = Ui.inputField(this, "https://你的网关地址/v1", SettingsStore.base(this), 1, 1, false);
         form.addView(baseInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 4));
-        form.addView(Ui.text(this, "自动补全 /v1/chat/completions；HTTP 仅限私有局域网 IP", 11f, Ui.INK_FAINT, false), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 12));
+        form.addView(Ui.text(this, "带密钥的连接请使用 HTTPS。只有点发送才会上传题目。", 11f, Ui.INK_FAINT, false), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 12));
 
         form.addView(Ui.text(this, "模型 ID", 12.5f, Ui.INK, true), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 5));
-        modelInput = Ui.inputField(this, "如 workbuddy/deepseek-v4.1-flash", SettingsStore.model(this), 1, 1, false);
-        form.addView(modelInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
+        modelInput = Ui.inputField(this, "手填，或从网关获取", SettingsStore.model(this), 1, 1, false);
+        form.addView(modelInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
+        final LinearLayout[] listRef = {null};
+        listRef[0] = Ui.tonalButton(this,"从网关取模型",Ui.IC_ZAP,Ui.SURFACE,Ui.PRIMARY,Ui.PRIMARY_BORDER,
+                () -> loadGatewayModels(listRef[0]));
+        form.addView(listRef[0],Ui.lpM(this,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,12));
 
         // API Key row with Eye toggle + Clear pill
         LinearLayout keyHead = Ui.row(this);
@@ -295,35 +299,41 @@ public class SettingsActivity extends Activity {
 
         form.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
 
+        LinearLayout advancedPanel=Ui.col(this);
+        advancedPanel.setVisibility(View.GONE);
+        form.addView(Ui.tonalButton(this,"高级连接选项",Ui.IC_SETTINGS,Ui.SURFACE_SOFT,Ui.INK_SECONDARY,Ui.BORDER,
+                () -> advancedPanel.setVisibility(advancedPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE)),
+                Ui.lpM(this,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,7));
         saveKeySwitch = Ui.styledSwitch(this, SettingsStore.saveKeyEnabled(this));
-        form.addView(switchRow("记住密钥到本机", "存在应用私有存储（已禁备份）；关闭时仅本次会话有效", saveKeySwitch),
+        advancedPanel.addView(switchRow("记住密钥到本机", "存在应用私有存储（已禁备份）；关闭时仅本次会话有效", saveKeySwitch),
                 Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
         httpOkSwitch = Ui.styledSwitch(this, SettingsStore.httpConfirmed(this));
-        form.addView(switchRow("允许局域网 HTTP 明文发送", "仅限 10.x / 192.168.x / 172.16–31.x 私有网段（含可选密钥）", httpOkSwitch),
+        advancedPanel.addView(switchRow("允许局域网 HTTP 明文发送", "仅限 10.x / 192.168.x / 172.16–31.x 私有网段（明文请求不带密钥）", httpOkSwitch),
                 Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
-        form.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
+        advancedPanel.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
 
         streamSwitch = Ui.styledSwitch(this, SettingsStore.streamMode(this));
-        form.addView(switchRow("流式输出（SSE）", "边生成边显示，显著缩短首字等待时间", streamSwitch),
+        advancedPanel.addView(switchRow("流式输出（SSE）", "边生成边显示，显著缩短首字等待时间", streamSwitch),
                 Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
         conciseSwitch = Ui.styledSwitch(this, SettingsStore.conciseMode(this));
-        form.addView(switchRow("极简解析模式", "精简输出长度并适度压缩截图尺寸，速度更快", conciseSwitch),
+        advancedPanel.addView(switchRow("极简解析模式", "精简输出长度并适度压缩截图尺寸，速度更快", conciseSwitch),
                 Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
 
-        form.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
+        advancedPanel.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 0, 0, 0, 10));
 
         LinearLayout ocrHead = Ui.row(this);
         ocrHead.addView(Ui.text(this, "独立 OCR 接口（可选）", 12.5f, Ui.INK, true), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ocrHead.addView(Ui.pill(this, "RapidOCR 兼容", Ui.PRIMARY_SOFT, Ui.PRIMARY, Ui.PRIMARY_BORDER, false, 0));
-        form.addView(ocrHead, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 5));
+        advancedPanel.addView(ocrHead, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0, 0, 5));
 
-        ocrInput = Ui.inputField(this, "如 http://172.19.x.x:7865/ocr（留空则直接发图）", SettingsStore.ocrUrl(this), 1, 1, false);
-        form.addView(ocrInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 4));
-        form.addView(Ui.text(this, "配置后可在截屏预览点「OCR 转文字」，先提纯文字再发文本模型；可运行仓库内 tools/ocr_server.py。", 11f, Ui.INK_FAINT, false));
+        ocrInput = Ui.inputField(this, "选填 · 优先用设备端 OCR", SettingsStore.ocrUrl(this), 1, 1, false);
+        advancedPanel.addView(ocrInput, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 4));
+        advancedPanel.addView(Ui.text(this, "配置后可在截屏预览点「OCR 转文字」，先提纯文字再发文本模型；可运行仓库内 tools/ocr_server.py。", 11f, Ui.INK_FAINT, false));
 
+        form.addView(advancedPanel);
         pane.addView(form, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
 
         // Action Buttons Row
@@ -334,7 +344,7 @@ public class SettingsActivity extends Activity {
         });
         actions.addView(testRef[0], Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 5, 0));
 
-        LinearLayout saveBtn = Ui.primaryButton(this, "保存设置", Ui.IC_CHECK, new Runnable() {
+        LinearLayout saveBtn = Ui.primaryButton(this, "保存网关", Ui.IC_CHECK, new Runnable() {
             @Override public void run() { saveApiSettings(); }
         });
         actions.addView(saveBtn, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f, 5, 0, 0, 0));
@@ -371,7 +381,7 @@ public class SettingsActivity extends Activity {
                                 modelInput.setText("");
                                 keyInput.setText("");
                                 ocrInput.setText("");
-                                saveKeySwitch.setChecked(true);
+                                saveKeySwitch.setChecked(false);
                                 httpOkSwitch.setChecked(false);
                                 streamSwitch.setChecked(true);
                                 conciseSwitch.setChecked(true);
@@ -434,6 +444,80 @@ public class SettingsActivity extends Activity {
                 + (secret.isEmpty() ? "（无密钥）" : (persist ? "（密钥已存本机私有存储）" : "（密钥仅本次会话有效）"))
                 + (stream ? " · 流式" : "") + (ocr.isEmpty() ? "" : " · 已启用 OCR");
         showProbe(Ui.SUCCESS_BG, Ui.SUCCESS_BORDER, Ui.SUCCESS, "保存成功", note, false);
+    }
+
+    private void loadGatewayModels(LinearLayout button) {
+        if (testing) return;
+        final String address=baseInput.getText().toString().trim();
+        final String key=keyInput.getText().toString().trim();
+        final java.net.URL request;
+        try{
+            request=Core.modelsUrl(address,key);
+            if("http".equals(request.getProtocol())&&!httpOkSwitch.isChecked()){
+                showProbe(Ui.WARNING_BG,Ui.WARNING_BORDER,Ui.WARNING,"需要确认 HTTP",
+                        "在高级连接选项中确认局域网 HTTP，或改用 HTTPS。",false);
+                return;
+            }
+        }catch(Exception e){
+            showProbe(Ui.WARNING_BG,Ui.WARNING_BORDER,Ui.WARNING,"请检查网关地址",
+                    "填入 HTTPS 网关地址；带密钥的连接不要使用局域网 HTTP。",false);
+            return;
+        }
+        final int token=++probeGen;
+        testing=true;
+        Ui.setEnabledVisual(button,false);
+        showProbe(Ui.PRIMARY_SOFT,Ui.PRIMARY_BORDER,Ui.PRIMARY,"正在读取模型列表","这一步不发送题目。",true);
+        new Thread(() -> {
+            final java.util.ArrayList<String> ids=new java.util.ArrayList<>();
+            java.net.HttpURLConnection conn=null;
+            int response=-1;
+            try{
+                conn=(java.net.HttpURLConnection)request.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(6000);
+                conn.setRequestMethod("GET");
+                if(!key.isEmpty())conn.setRequestProperty("Authorization","Bearer "+key);
+                response=conn.getResponseCode();
+                if(response==200){
+                    try(java.io.InputStream in=conn.getInputStream();java.io.ByteArrayOutputStream body=new java.io.ByteArrayOutputStream()){
+                        byte[] b=new byte[8192];
+                        int n;
+                        while((n=in.read(b))!=-1){
+                            if(body.size()+n>524288)throw new java.io.IOException("response limit");
+                            body.write(b,0,n);
+                        }
+                        org.json.JSONArray data=new org.json.JSONObject(body.toString("UTF-8")).getJSONArray("data");
+                        java.util.LinkedHashSet<String> seen=new java.util.LinkedHashSet<>();
+                        for(int i=0;i<data.length()&&seen.size()<200;i++){
+                            org.json.JSONObject item=data.optJSONObject(i);
+                            if(item==null)continue;
+                            String id=item.optString("id","").trim();
+                            if(!id.isEmpty()&&id.length()<=120&&!id.matches(".*[\\p{Cntrl}].*"))seen.add(id);
+                        }
+                        ids.addAll(seen);java.util.Collections.sort(ids,String.CASE_INSENSITIVE_ORDER);
+                    }
+                }
+            }catch(Exception ignored){ids.clear();}
+            finally{if(conn!=null)conn.disconnect();}
+            final int code=response;
+            ui.post(() -> {
+                if(token!=probeGen||isFinishing()||isDestroyed())return;
+                testing=false; Ui.setEnabledVisual(button,true);
+                if(!address.equals(baseInput.getText().toString().trim())||!key.equals(keyInput.getText().toString().trim())){
+                    showProbe(Ui.SURFACE_SOFT,Ui.BORDER,Ui.INK_SECONDARY,"网关设置已变化","请用当前设置重新获取。",false);return;
+                }
+                if(ids.isEmpty()){
+                    String detail=(code==401||code==403)?"网关拒绝授权，请检查密钥。":
+                        code==404?"网关没有模型列表接口，可直接填写模型 ID。":
+                        code==200?"当前网关未返回可用模型。":"请检查地址、网关是否运行、手机是否能访问。";
+                    showProbe(Ui.WARNING_BG,Ui.WARNING_BORDER,Ui.WARNING,"模型列表未取得",detail,false);return;
+                }
+                showProbe(Ui.SUCCESS_BG,Ui.SUCCESS_BORDER,Ui.SUCCESS,"已取得模型列表","选一个模型，然后保存网关。",false);
+                new AlertDialog.Builder(this).setTitle("选择模型").setItems(ids.toArray(new String[0]),
+                        (dialog,index)->modelInput.setText(ids.get(index))).setNegativeButton("取消",null).show();
+            });
+        },"gateway-model-list").start();
     }
 
     private void runConnectionTest(final LinearLayout testBtn) {

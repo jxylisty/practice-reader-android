@@ -1,310 +1,309 @@
 package app.practice;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Main extends Activity {
-    private boolean inDemo;
+    private enum Screen { HOME, RESULTS, TOOLS, DEVELOPER, DEMO }
+    private static Main foreground;
+    private Screen screen = Screen.HOME;
     private boolean currentShuffle;
-    private LinearLayout statusPillSlot;
-    private LinearLayout heroCardSlot;
-    private TextView apiEntrySub;
-    private TextView overlayEntrySub;
+    private boolean onlyReview;
 
-    @Override
-    public void onCreate(Bundle b) {
-        super.onCreate(b);
-        show(false, false);
+    static boolean launcherSurfaceVisible() {
+        return foreground != null && foreground.screen != Screen.DEMO;
     }
 
-    @Override
-    protected void onResume() {
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null) {
+            try { screen = Screen.valueOf(state.getString("screen", Screen.HOME.name())); }
+            catch (IllegalArgumentException ignored) { screen = Screen.HOME; }
+            currentShuffle = state.getBoolean("shuffle");
+            onlyReview = state.getBoolean("review");
+        }
+        readNavigation();
+        render();
+    }
+
+    @Override protected void onResume() {
         super.onResume();
-        if (!inDemo) {
-            refreshServiceStatus();
+        foreground = this;
+        if (screen == Screen.HOME || screen == Screen.RESULTS) render();
+    }
+
+    @Override protected void onPause() {
+        if (foreground == this) foreground = null;
+        super.onPause();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (readNavigation()) render();
+    }
+
+    // A process-local, one-shot request can only be set by this app's own floating results action.
+    private boolean readNavigation() {
+        if (!Reader.takeResultsRequest()) return false;
+        screen = Screen.RESULTS;
+        onlyReview = false;
+        return true;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("screen", screen.name());
+        state.putBoolean("shuffle", currentShuffle);
+        state.putBoolean("review", onlyReview);
+    }
+
+    @Override public void onBackPressed() {
+        switch (screen) {
+            case RESULTS: case TOOLS: open(Screen.HOME); break;
+            case DEVELOPER: open(Screen.TOOLS); break;
+            case DEMO: open(Screen.DEVELOPER); break;
+            default: super.onBackPressed();
         }
     }
 
-    @Override
-    public void onBackPressed() {
-        if (inDemo) {
-            show(false, false);
-            return;
-        }
-        super.onBackPressed();
+    private void open(Screen next) {
+        if (next != Screen.RESULTS) onlyReview = false;
+        screen = next;
+        render();
     }
 
-    void show(boolean demo, final boolean shuffle) {
-        inDemo = demo;
+    private void show(boolean demo, boolean shuffle) {
         currentShuffle = shuffle;
-        if (!demo) {
-            renderHome();
-        } else {
-            renderDemo(shuffle);
-        }
+        open(demo ? Screen.DEMO : Screen.DEVELOPER);
     }
 
-    private void renderHome() {
+    private void render() {
+        // The results surface may contain captured text, keep it out of system screenshots.
+        if (screen == Screen.RESULTS) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (screen == Screen.HOME) renderHome();
+        else if (screen == Screen.RESULTS) renderResults();
+        else if (screen == Screen.TOOLS) renderTools();
+        else if (screen == Screen.DEVELOPER) renderDeveloper();
+        else renderDemo(currentShuffle);
+    }
+
+    private LinearLayout page(String title, String eyebrow, Screen back) {
         LinearLayout root = Ui.col(this);
         root.setBackgroundColor(Ui.BG);
         Ui.applySystemBars(this, root, 0, 0, 0, 0);
-
-        ScrollView sc = new ScrollView(this);
-        sc.setVerticalScrollBarEnabled(false);
-        LinearLayout content = Ui.col(this);
-        content.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 28));
-        sc.addView(content, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(sc, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Top Brand Header
-        LinearLayout header = Ui.row(this);
-        LinearLayout brandIcon = Ui.iconBadge(this, Ui.IC_BRAND, 0xFFFFFFFF, Ui.PRIMARY, 0, 42, 22, 13);
-        Ui.shadow(brandIcon, 3f, 0x554F46E5);
-        header.addView(brandIcon);
-
-        LinearLayout titleCol = Ui.col(this);
-        LinearLayout titleLine = Ui.row(this);
-        titleLine.addView(Ui.text(this, "题目速读", 21f, Ui.INK, true));
-        LinearLayout ver = Ui.pill(this, "0.9", Ui.PRIMARY_SOFT, Ui.PRIMARY, Ui.PRIMARY_BORDER, false, 0);
-        titleLine.addView(ver, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0, 0, 0));
-        titleCol.addView(titleLine);
-        TextView sub = Ui.text(this, "本地无障碍读屏与预览工作台", 12.5f, Ui.INK_MUTED, false);
-        titleCol.addView(sub, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 3, 0, 0));
-        header.addView(titleCol, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 12, 0, 8, 0));
-
-        statusPillSlot = Ui.row(this);
-        header.addView(statusPillSlot);
-        content.addView(header, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 2, 0, 18));
-
-        // Hero Service Status Card
-        heroCardSlot = Ui.col(this);
-        content.addView(heroCardSlot, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
-
-        // Section: Dedicated Settings
-        TextView secCfg = Ui.text(this, "设置与配置", 12.5f, Ui.INK_MUTED, true);
-        content.addView(secCfg, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
-
-        LinearLayout apiCard = entryCard(
-                Ui.IC_KEY, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
-                "API 与模型设置",
-                "配置网关地址、模型 ID 与密钥，支持连接测试",
-                new Runnable() {
-                    @Override public void run() {
-                        Intent i = new Intent(Main.this, SettingsActivity.class);
-                        i.putExtra(SettingsActivity.EXTRA_TAB, SettingsActivity.TAB_API);
-                        startActivity(i);
-                    }
-                }
-        );
-        apiEntrySub = extractEntrySubtitle(apiCard);
-        content.addView(apiCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
-
-        LinearLayout ovCard = entryCard(
-                Ui.IC_SETTINGS, Ui.INK, Ui.SURFACE_MUTED, Ui.BORDER_STRONG,
-                "悬浮窗设置",
-                "调整悬浮球大小、停靠边、透明度与交互提示",
-                new Runnable() {
-                    @Override public void run() {
-                        Intent i = new Intent(Main.this, SettingsActivity.class);
-                        i.putExtra(SettingsActivity.EXTRA_TAB, SettingsActivity.TAB_OVERLAY);
-                        startActivity(i);
-                    }
-                }
-        );
-        overlayEntrySub = extractEntrySubtitle(ovCard);
-        content.addView(ovCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
-
-        content.addView(entryCard(Ui.IC_IMAGES, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, "本地截图识别", "系统选择一张截图；离线识别、校对并复制", () -> startActivity(new Intent(Main.this, Ocr.class))));
-        content.addView(entryCard(Ui.IC_TARGET, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
-                "本机选填验收", "打开自有单选页后，点悬浮窗「开始读题」",
-                () -> startActivity(new Intent(Main.this, NativePractice.class).putExtra(NativePractice.RADIO_MODE,true))));
-        content.addView(entryCard(Ui.IC_BOOK, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
-                "本机填空验收", "打开自有填空页后，点悬浮窗「开始读题」",
-                () -> startActivity(new Intent(Main.this, NativePractice.class))));
-        // Section: Practice Sandbox
-        TextView sec1 = Ui.text(this, "验证与练习", 12.5f, Ui.INK_MUTED, true);
-        content.addView(sec1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
-
-        LinearLayout navCard1 = entryCard(
-                Ui.IC_BOOK, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
-                "打开样例练习",
-                "24 道可互换 A/B 顺序的模拟题，验证读屏与样例核对",
-                new Runnable() {
-                    @Override public void run() { show(true, false); }
-                }
-        );
-        content.addView(navCard1, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
-
-        LinearLayout navCard2 = entryCard(
-                Ui.IC_GLOBE, Ui.SUCCESS, Ui.SUCCESS_BG, Ui.SUCCESS_BORDER,
-                "打开 WebView 样例",
-                "离线内置 HTML 单选页，验证无障碍 ACTION_CLICK 与复核",
-                new Runnable() {
-                    @Override public void run() { startActivity(new Intent(Main.this, Fixture.class)); }
-                }
-        );
-        content.addView(navCard2, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
-
-        // Section: Quick Steps
-        TextView sec2 = Ui.text(this, "使用流程", 12.5f, Ui.INK_MUTED, true);
-        content.addView(sec2, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 0, 10));
-
-        LinearLayout stepsCard = Ui.card(this, Ui.SURFACE, 16, Ui.BORDER, 16, 14);
-        Ui.shadow(stepsCard, 1f, 0x1018181B);
-        stepsCard.addView(stepRow("1", "开启无障碍悬浮窗", "点击上方按钮进入系统无障碍设置并启用服务"));
-        stepsCard.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 34, 10, 0, 10));
-        stepsCard.addView(stepRow("2", "轻点悬浮球展开操作", "可单页/多页截屏识题（小程序可用）或无障碍读文字"));
-        stepsCard.addView(Ui.divider(this, Ui.SURFACE_MUTED), Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.75f)), 34, 10, 0, 10));
-        stepsCard.addView(stepRow("3", "编辑预览后按需发送", "删除无关信息再发送给 ZeroGate，密钥不落盘"));
-        content.addView(stepsCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 16));
-
-        // Section: Privacy Guarantees
-        LinearLayout guardCard = Ui.card(this, Ui.SURFACE_SOFT, 16, Ui.BORDER, 14, 13);
-        LinearLayout guardHead = Ui.row(this);
-        guardHead.addView(Ui.iconView(this, Ui.IC_SHIELD, Ui.SUCCESS, 16), Ui.lpM(this, Ui.dp(this, 16), Ui.dp(this, 16), 0, 0, 6, 0));
-        guardHead.addView(Ui.text(this, "隐私与操作边界", 13f, Ui.INK, true));
-        guardCard.addView(guardHead, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
-
-        LinearLayout chipRow1 = Ui.row(this);
-        chipRow1.addView(Ui.pill(this, "仅点击时截屏", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow1.addView(Ui.pill(this, "支持离线 OCR", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
-        chipRow1.addView(Ui.pill(this, "不读剪贴板", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
-        guardCard.addView(chipRow1, Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
-
-        LinearLayout chipRow2 = Ui.row(this);
-        chipRow2.addView(Ui.pill(this, "不自动选择/签到/提交", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0));
-        chipRow2.addView(Ui.pill(this, "密钥可选保存", Ui.SURFACE, Ui.INK_SECONDARY, Ui.BORDER, false, 0), Ui.lpM(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0, 0, 0));
-        guardCard.addView(chipRow2);
-        content.addView(guardCard, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
-
-        TextView foot = Ui.text(this, "仅在你点击悬浮窗时读取 · 仅供调试与练习辅助 · Android 8+", 11.5f, Ui.INK_FAINT, false);
-        foot.setGravity(Gravity.CENTER);
-        content.addView(foot, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, Ui.lp(-1, -1));
+        LinearLayout body = Ui.col(this);
+        body.setPadding(dp(22), dp(12), dp(22), dp(24));
+        scroll.addView(body, Ui.lp(-1, -2));
+        if (back != null) {
+            LinearLayout nav=Ui.row(this);
+            nav.addView(Ui.iconButton(this, Ui.IC_BACK, Ui.PRIMARY, Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER,
+                    Ui.RIPPLE_DARK, 48, 19, "返回", () -> open(back)));
+            body.addView(nav, Ui.lpM(this, -1, -2, 0, 0, 0, 13));
+        }
+        TextView kicker=Ui.text(this,eyebrow,12f,Ui.PRIMARY,true);
+        body.addView(kicker, Ui.lpM(this, -1, -2, 0, 0, 0, 11));
+        body.addView(Ui.divider(this,Ui.BORDER));
+        TextView heading=Ui.text(this,title,back==null?43f:32f,Ui.INK,true);
+        heading.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
+        if (Build.VERSION.SDK_INT>=28) heading.setAccessibilityHeading(true);
+        body.addView(heading, Ui.lpM(this,-1,-2,0,15,0,6));
         setContentView(root);
-        refreshServiceStatus();
+        return body;
     }
 
-    private void refreshServiceStatus() {
-        if (statusPillSlot == null || heroCardSlot == null) return;
-        boolean running = Reader.instance != null;
-
-        statusPillSlot.removeAllViews();
-        if (running) {
-            statusPillSlot.addView(Ui.pill(this, "已开启", Ui.SUCCESS_BG, Ui.SUCCESS, Ui.SUCCESS_BORDER, true, Ui.SUCCESS));
-        } else {
-            statusPillSlot.addView(Ui.pill(this, "未开启", Ui.WARNING_BG, Ui.WARNING, Ui.WARNING_BORDER, true, Ui.WARNING_ICON));
-        }
-
-        heroCardSlot.removeAllViews();
-        LinearLayout hero = Ui.card(this, running ? Ui.SURFACE : Ui.PRIMARY_SOFT, 18, running ? Ui.SUCCESS_BORDER : Ui.PRIMARY_BORDER, 16, 16);
-        Ui.shadow(hero, 1.5f, running ? 0x1A059669 : 0x1F4F46E5);
-
-        LinearLayout top = Ui.row(this);
-        top.addView(Ui.iconBadge(
-                this,
-                running ? Ui.IC_CHECK : Ui.IC_SETTINGS,
-                running ? Ui.SUCCESS : Ui.PRIMARY,
-                running ? Ui.SUCCESS_BG : Ui.SURFACE,
-                running ? Ui.SUCCESS_BORDER : Ui.PRIMARY_BORDER,
-                40, 20, 12
-        ));
-        LinearLayout meta = Ui.col(this);
-        meta.addView(Ui.text(this, running ? "无障碍悬浮窗已就绪" : "先开启无障碍悬浮窗", 16f, Ui.INK, true));
-        TextView desc = Ui.text(
-                this,
-                running ? "悬浮球已挂载，可直接进入下方样例体验读屏与核对。" : "只在你点击悬浮窗时读取；编辑预览后才发送，不替你提交。",
-                12.5f, Ui.INK_SECONDARY, false
-        );
-        desc.setLineSpacing(0f, 1.28f);
-        meta.addView(desc, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 0));
-        top.addView(meta, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 12, 0, 0, 0));
-        hero.addView(top);
-
-        Runnable openSettings = new Runnable() {
-            @Override public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
-        };
-        LinearLayout cta;
-        if (running) {
-            cta = Ui.tonalButton(this, "管理无障碍设置", Ui.IC_SETTINGS, Ui.SURFACE_SOFT, Ui.INK, Ui.BORDER, openSettings);
-        } else {
-            cta = Ui.primaryButton(this, "打开无障碍设置", Ui.IC_SETTINGS, openSettings);
-        }
-        hero.addView(cta, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 0));
-        heroCardSlot.addView(hero);
-
-        if (apiEntrySub != null) {
-            if (SettingsStore.isApiConfigured(this)) {
-                apiEntrySub.setText(SettingsStore.model(this) + (SettingsStore.hasKey(this) ? " · 已填密钥" : " · 无密钥"));
-            } else {
-                apiEntrySub.setText("配置网关地址、模型 ID 与密钥，支持连接测试");
-            }
-        }
-        if (overlayEntrySub != null) {
-            String side = SettingsStore.dockRight(this) ? "右侧" : "左侧";
-            String dim = SettingsStore.idleDim(this) ? ("闲置 " + SettingsStore.dimAlphaPercent(this) + "%") : "常亮";
-            overlayEntrySub.setText(side + "停靠 · " + SettingsStore.bubbleDp(this) + "dp · " + dim);
-        }
-    }
-
-    private TextView extractEntrySubtitle(LinearLayout card) {
-        LinearLayout texts = (LinearLayout) card.getChildAt(1);
-        return (TextView) texts.getChildAt(1);
-    }
-
-    private LinearLayout entryCard(int icon, int iconColor, int iconBg, int iconBorder, String title, String subtitle, final Runnable onClick) {
-        LinearLayout card = Ui.row(this);
-        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
-        card.setBackground(Ui.rippleRound(Ui.SURFACE, Ui.RIPPLE_DARK, Ui.dpF(this, 16), Ui.BORDER, Ui.dpF(this, 1)));
-        Ui.shadow(card, 1f, 0x1018181B);
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.addView(Ui.iconBadge(this, icon, iconColor, iconBg, iconBorder, 42, 20, 12));
-
-        LinearLayout texts = Ui.col(this);
-        texts.addView(Ui.text(this, title, 15f, Ui.INK, true));
-        TextView sub = Ui.text(this, subtitle, 12.2f, Ui.INK_MUTED, false);
-        sub.setLineSpacing(0f, 1.25f);
-        texts.addView(sub, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 3, 0, 0));
-        card.addView(texts, Ui.lpWM(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 12, 0, 8, 0));
-
-        ImageView chev = Ui.iconView(this, Ui.IC_CHEV_RIGHT, Ui.INK_FAINT, 18);
-        card.addView(chev);
-
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.tapHaptic(v);
-                onClick.run();
-            }
+    private void renderHome() {
+        LinearLayout body=page("拾题", "练习工作台", null);
+        body.addView(note("在练习页面读题，在这里核对。"),Ui.lpM(this,-1,-2,0,0,0,19));
+        Reader reader=Reader.instance;
+        boolean connected=reader!=null&&!reader.destroyed;
+        LinearLayout service=Ui.card(this,Ui.SURFACE,16,Ui.BORDER,17,15);
+        service.addView(Ui.text(this,connected?"悬浮窗已连接":"悬浮窗待开启",17f,Ui.INK,true));
+        service.addView(note(connected?"到练习页面点悬浮球，再点「开始读题」。":"首次使用请在系统无障碍设置中开启拾题服务。"),
+                Ui.lpM(this,-1,-2,0,6,0,12));
+        primary(service,connected?"显示悬浮球":"开启悬浮窗",Ui.IC_SCAN,()->{
+            Reader current=Reader.instance;
+            if (current==null || current.destroyed) startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            else current.showBubbleFromHome();
         });
-        return card;
+        body.addView(service,Ui.lpM(this,-1,-2,0,0,0,17));
+
+        int count=connected?reader.drafts.rows().size():0;
+        boolean hasRead=connected&&!reader.latestReading().isEmpty();
+        String detail=count>0?count+" 条草稿 · 本次会话":hasRead?"查看最近读题原文":"查看最近读题与本次会话草稿";
+        entry(body,Ui.IC_BOOK,"结果与草稿",detail,()->open(Screen.RESULTS));
+        entry(body,Ui.IC_SETTINGS,"工具与设置","截图识别、悬浮窗与模型连接",()->open(Screen.TOOLS));
+        body.addView(note("外部页面仅供读取。选填仅在本机练习内执行；拾题不会提交。"),
+                Ui.lpM(this,-1,-2,0,8,0,0));
     }
 
-    private LinearLayout stepRow(String num, String title, String desc) {
-        LinearLayout r = Ui.row(this);
-        r.setGravity(Gravity.TOP);
-        LinearLayout badge = Ui.row(this);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(Ui.circle(Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, Ui.dpF(this, 1)));
-        badge.addView(Ui.text(this, num, 11.5f, Ui.PRIMARY, true));
-        r.addView(badge, Ui.lpM(this, Ui.dp(this, 24), Ui.dp(this, 24), 0, 1, 10, 0));
+    private void renderResults() {
+        LinearLayout body=page("结果与草稿","本次会话",Screen.HOME);
+        Reader reader=Reader.instance;
+        List<Drafts.Row> rows=reader==null?new ArrayList<>():new ArrayList<>(reader.drafts.rows());
+        String reading=reader==null?"":reader.latestReading();
+        if (rows.isEmpty() && reading.isEmpty()) {
+            LinearLayout empty=Ui.card(this,Ui.SURFACE,16,Ui.BORDER,16,15);
+            empty.addView(Ui.text(this,"这里会显示读题记录",17f,Ui.INK,true));
+            empty.addView(note("到练习页面，从悬浮窗开始读题。读到的原文和生成的草稿会出现在这里。"),
+                    Ui.lpM(this,-1,-2,0,6,0,0));
+            body.addView(empty);
+            return;
+        }
+        body.addView(note("草稿需要手动核对。记录仅在本次服务会话中保留。"),Ui.lpM(this,-1,-2,0,0,0,9));
+        if (!reading.isEmpty()) {
+            LinearLayout local=Ui.card(this, Ui.SURFACE,14,Ui.BORDER,14,12);
+            TextView transcript=Ui.text(this,shorten(reading,150),14f,Ui.INK,false);
+            transcript.setTextIsSelectable(false);
+            local.addView(Ui.text(this,"最近读题原文",16f,Ui.INK,true));
+            local.addView(transcript,Ui.lpM(this,-1,-2,0,7,0,8));
+            TextView toggle=Ui.text(this,"展开原文",13f,Ui.PRIMARY,true);
+            toggle.setMinHeight(dp(48));
+            toggle.setGravity(Gravity.CENTER_VERTICAL);
+            toggle.setBackground(Ui.rippleRound(Ui.PRIMARY_SOFT,Ui.RIPPLE_DARK,dp(8),0,0));
+            toggle.setPadding(dp(10),0,dp(10),0);
+            toggle.setFocusable(true);
+            toggle.setOnClickListener(v->{
+                boolean open=!toggle.isSelected();
+                toggle.setSelected(open);
+                toggle.setText(open?"收起原文":"展开原文");
+                transcript.setText(open?reading:shorten(reading,150));
+                transcript.setTextIsSelectable(open);
+            });
+            local.addView(toggle);
+            body.addView(local,Ui.lpM(this,-1,-2,0,1,0,17));
+        }
+        body.addView(Ui.text(this,"答案草稿",21f,Ui.INK,true),Ui.lpM(this,-1,-2,0,0,0,8));
+        if (rows.isEmpty()) {
+            body.addView(note("本次会话还没有草稿。"));
+            return;
+        }
+        int review=0;
+        for (Drafts.Row row:rows) if (row.status!=Drafts.Status.READY) review++;
+        LinearLayout filters=Ui.row(this);
+        filter(filters,"全部 "+rows.size(),!onlyReview,()->{onlyReview=false;renderResults();});
+        filter(filters,"待核对 "+review,onlyReview,()->{onlyReview=true;renderResults();});
+        body.addView(filters,Ui.lpM(this,-1,-2,0,0,0,12));
+        if (onlyReview&&review==0) body.addView(note("当前没有标记为缺失或不确定的草稿。"));
+        for (int i=rows.size()-1;i>=0;i--) {
+            Drafts.Row draft=rows.get(i);
+            if (onlyReview && draft.status==Drafts.Status.READY) continue;
+            LinearLayout tile=Ui.card(this,Ui.SURFACE,14,Ui.BORDER,14,12);
+            String status=draft.status==Drafts.Status.MISSING?"缺失":draft.status==Drafts.Status.UNSURE?"不确定":"草稿";
+            tile.addView(Ui.text(this,status,12f,draft.status==Drafts.Status.READY?Ui.PRIMARY:0xFF992C48,true));
+            tile.addView(Ui.text(this,draft.stem,15f,Ui.INK,true),Ui.lpM(this,-1,-2,0,4,0,7));
+            tile.addView(note(draft.answer.isEmpty()?"未记录答案":draft.answer));
+            if (draft.status==Drafts.Status.READY&&!draft.answer.trim().isEmpty()) {
+                LinearLayout copy=Ui.tonalButton(this,"复制答案",Ui.IC_COPY,Ui.PRIMARY_SOFT,Ui.PRIMARY,Ui.PRIMARY_BORDER,()->copy(draft.answer));
+                copy.setMinimumHeight(dp(48));
+                tile.addView(copy,Ui.lpM(this,-1,-2,0,8,0,0));
+            }
+            body.addView(tile,Ui.lpM(this,-1,-2,0,0,0,8));
+        }
+    }
 
-        LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, title, 13.5f, Ui.INK, true));
-        TextView sub = Ui.text(this, desc, 12f, Ui.INK_MUTED, false);
-        sub.setLineSpacing(0f, 1.22f);
-        col.addView(sub, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 2, 0, 0));
-        r.addView(col, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return r;
+    private void renderTools() {
+        LinearLayout body=page("工具与设置","拾题",Screen.HOME);
+        entry(body,Ui.IC_IMAGES,"本地截图识别","从系统文件选择器选图，设备内转成文字",()->startActivity(new Intent(this,Ocr.class)));
+        entry(body,Ui.IC_SETTINGS,"悬浮窗设置","大小、停靠位置与交互选项",()->settings(SettingsActivity.TAB_OVERLAY));
+        entry(body,Ui.IC_KEY,"模型连接","配置网关与模型",()->settings(SettingsActivity.TAB_API));
+        entry(body,Ui.IC_POWER,"系统无障碍设置","管理拾题服务",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        body.addView(Ui.divider(this,Ui.BORDER),Ui.lpM(this,-1,dp(1),0,9,0,12));
+        entry(body,Ui.IC_TARGET,"开发者工具","只放验证和演示页面",()->open(Screen.DEVELOPER));
+    }
+
+    private void renderDeveloper() {
+        LinearLayout body=page("开发者工具","测试与演示",Screen.TOOLS);
+        body.addView(note("这些页面仅用于验证读题、重排和本机控件回读。"),Ui.lpM(this,-1,-2,0,0,0,14));
+        entry(body,Ui.IC_TARGET,"原生单选样例","测试本机单选与回读",()->startActivity(new Intent(this,NativePractice.class).putExtra(NativePractice.RADIO_MODE,true)));
+        entry(body,Ui.IC_BOOK,"原生填空样例","测试本机填空与回读",()->startActivity(new Intent(this,NativePractice.class)));
+        entry(body,Ui.IC_SHUFFLE,"选项重排样例","验证选项换序后重新核对",()->show(true,false));
+        entry(body,Ui.IC_GLOBE,"WebView 只读样例","验证自有网页的可读边界",()->startActivity(new Intent(this,Fixture.class)));
+    }
+
+    private void entry(LinearLayout body,int icon,String title,String sub,Runnable click) {
+        LinearLayout tile=Ui.row(this);
+        tile.setPadding(dp(12),dp(10),dp(12),dp(10));
+        tile.setMinimumHeight(dp(68));
+        tile.setBackground(Ui.rippleRound(Ui.SURFACE,Ui.RIPPLE_DARK,dp(13),Ui.BORDER,dp(1)));
+        tile.addView(Ui.iconBadge(this,icon,Ui.PRIMARY,Ui.PRIMARY_SOFT,0,36,18,10));
+        LinearLayout text=Ui.col(this);
+        text.addView(Ui.text(this,title,15f,Ui.INK,true));
+        text.addView(note(sub),Ui.lpM(this,-1,-2,0,3,0,0));
+        tile.addView(text,Ui.lpWM(this,0,-2,1f,9,0,7,0));
+        ImageView arrow=Ui.iconView(this,Ui.IC_CHEV_RIGHT,Ui.INK_MUTED,17);
+        tile.addView(arrow);
+        tile.setContentDescription(title+"，"+sub);
+        tile.setFocusable(true);
+        tile.setOnClickListener(v->{Ui.tapHaptic(v);click.run();});
+        body.addView(tile,Ui.lpM(this,-1,-2,0,0,0,9));
+    }
+
+    private void primary(LinearLayout body,String title,int icon,Runnable click) {
+        LinearLayout b=Ui.primaryButton(this,title,icon,click);
+        b.setMinimumHeight(dp(52));
+        body.addView(b,Ui.lp(-1,-2));
+    }
+
+    private void filter(LinearLayout bar,String title,boolean selected,Runnable click) {
+        TextView t=Ui.text(this,title,14f,selected?Ui.PRIMARY:Ui.INK_SECONDARY,true);
+        t.setMinHeight(dp(48));t.setGravity(Gravity.CENTER);t.setFocusable(true);t.setSelected(selected);
+        t.setBackground(Ui.rippleRound(selected?Ui.PRIMARY_SOFT:Ui.SURFACE,Ui.RIPPLE_DARK,dp(9),selected?Ui.PRIMARY:Ui.BORDER,dp(1)));
+        t.setOnClickListener(v->click.run());
+        bar.addView(t,Ui.lpWM(this,0,-2,1f,bar.getChildCount()==0?0:7,0,0,0));
+    }
+
+    private void settings(String tab) {
+        startActivity(new Intent(this,SettingsActivity.class).putExtra(SettingsActivity.EXTRA_TAB,tab));
+    }
+
+    private void copy(String value) {
+        ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if (cb==null) return;
+        ClipData clip=ClipData.newPlainText("答案草稿",value);
+        if (Build.VERSION.SDK_INT>=33) {
+            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+            extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+            clip.getDescription().setExtras(extras);
+        }
+        cb.setPrimaryClip(clip);
+        Toast.makeText(this,"已复制答案草稿",Toast.LENGTH_SHORT).show();
+    }
+
+    private TextView note(String value) {
+        TextView t=Ui.text(this,value,13f,Ui.INK_SECONDARY,false);
+        t.setLineSpacing(0f,1.22f);
+        return t;
+    }
+
+    private int dp(int value) { return Ui.dp(this,value); }
+
+    private static String shorten(String text,int max) {
+        if (text.length()<=max) return text;
+        int end=Character.isHighSurrogate(text.charAt(max-1))?max-1:max;
+        return text.substring(0,end)+"…";
     }
 
     private void renderDemo(final boolean shuffle) {
@@ -318,7 +317,7 @@ public class Main extends Activity {
         Ui.applySystemBarsSplit(this, topBar, root);
 
         LinearLayout navRow = Ui.row(this);
-        LinearLayout back = Ui.iconButton(this, Ui.IC_BACK, Ui.INK, Ui.SURFACE_SOFT, Ui.BORDER, Ui.RIPPLE_DARK, 36, 18, "返回主页", new Runnable() {
+        LinearLayout back = Ui.iconButton(this, Ui.IC_BACK, Ui.INK, Ui.SURFACE_SOFT, Ui.BORDER, Ui.RIPPLE_DARK, 48, 18, "返回开发者工具", new Runnable() {
             @Override public void run() { show(false, false); }
         });
         navRow.addView(back);
@@ -347,7 +346,7 @@ public class Main extends Activity {
         );
         topBar.addView(toggleBtn, Ui.lpM(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 10, 0, 8));
 
-        TextView tip = Ui.text(this, "先点悬浮球「读屏」保存首题首选项，再切换顺序点「样例核对」。", 11.8f, Ui.INK_MUTED, false);
+        TextView tip = Ui.text(this, "从悬浮窗「更多」选「读文字」并保存目标，再切换顺序，点「样例核对」。", 11.8f, Ui.INK_MUTED, false);
         topBar.addView(tip);
         root.addView(topBar, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(Ui.divider(this, Ui.BORDER));
